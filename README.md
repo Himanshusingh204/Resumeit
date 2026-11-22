@@ -1,7 +1,7 @@
 # Resumeit
 
 <p align="center">
-  <a href="https://github.com/Lakshyajeet-Singh-Goyal/resumeit/actions"><img src="https://img.shields.io/badge/tests-passing-brightgreen?style=flat-square" alt="Tests"></a>
+  <a href="https://github.com/Himanshusingh204/Resumeit/actions"><img src="https://img.shields.io/badge/tests-passing-brightgreen?style=flat-square" alt="Tests"></a>
   <img src="https://img.shields.io/badge/python-3.12%2B-blue?style=flat-square" alt="Python 3.12+">
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License">
   <img src="https://img.shields.io/badge/privacy-100%25%20local%20first-blueviolet?style=flat-square" alt="Privacy">
@@ -84,7 +84,7 @@ flowchart LR
 
 ### Windows
 ```bat
-git clone https://github.com/Lakshyajeet-Singh-Goyal/resumeit.git
+git clone https://github.com/Himanshusingh204/Resumeit.git
 cd resumeit
 python -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
@@ -94,7 +94,7 @@ run.bat
 
 ### macOS & Linux
 ```bash
-git clone https://github.com/Lakshyajeet-Singh-Goyal/resumeit.git
+git clone https://github.com/Himanshusingh204/Resumeit.git
 cd resumeit
 python3 -m venv .venv
 source .venv/bin/activate

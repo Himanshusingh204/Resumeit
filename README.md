@@ -154,3 +154,15 @@ All 236 offline tests execute with stubbed AI and mock scrapers to verify guards
 ## 📄 License
 
 Distributed under the [MIT License](LICENSE).
+
+---
+
+## ☁️ Free hosting (Render)
+
+1. Push to GitHub, then on [render.com](https://render.com) choose **New → Blueprint** and pick the repo (`render.yaml` + `Dockerfile` do the rest; Chromium for PDFs is installed in the image).
+2. Set **`APP_PASSWORD`** (required: the hosted app is behind a login, any username) and optionally `GEMINI_API_KEY`.
+3. Free tier caveats: the service sleeps after idle, and its disk is wiped on restart, so re-upload your resume after a restart and download resumes you want to keep. Fly.io / Railway / any Docker host work the same way.
+
+## 🌍 More job sources
+
+Besides LinkedIn / Indeed / Naukri / Glassdoor / Google, you can tick **Remotive, RemoteOK, Jobicy, Arbeitnow**: free official job feeds (no scraping, no key). They are mostly remote roles. Search terms come from your resume in any field (e.g. *shipping technician*, *staff nurse*), so other trades get matching jobs too.

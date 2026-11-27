@@ -1,4 +1,4 @@
-import hashlib, io, json, logging, os, re, sqlite3, subprocess, sys, tempfile, threading, zipfile
+import base64, hashlib, secrets, io, json, logging, os, re, sqlite3, subprocess, sys, tempfile, threading, zipfile
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
@@ -21,12 +21,24 @@ MAX_UPLOAD = 10 * 1024 * 1024  # a resume is never bigger than this
 
 @app.middleware("http")
 async def local_only(request, call_next):
-    """The app has no login, so it must only answer the local browser. Blocks DNS-rebinding (foreign Host header)
-    and other websites making your browser POST/PUT/DELETE to localhost (foreign Origin)."""
-    if (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower() not in LOCAL_HOSTS:
-        return PlainTextResponse("Forbidden host", 403)
+    """Local: only answer the local browser (blocks DNS-rebinding and foreign Origins). Hosted (APP_PASSWORD set):
+    require that password via HTTP Basic auth, and only accept writes from this site's own origin."""
+    host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
     origin = request.headers.get("origin")
-    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and (urlparse(origin).hostname or "") not in LOCAL_HOSTS:
+    pw = os.getenv("APP_PASSWORD")
+    if pw:
+        try:
+            given = base64.b64decode((request.headers.get("authorization") or "")[6:]).decode().partition(":")[2]
+        except Exception:
+            given = ""
+        if not secrets.compare_digest(given.encode(), pw.encode()):
+            return PlainTextResponse("Login required", 401, {"WWW-Authenticate": 'Basic realm="Resumeit"'})
+        allowed = (host,)
+    else:
+        allowed = LOCAL_HOSTS
+        if host not in allowed:
+            return PlainTextResponse("Forbidden host", 403)
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and (urlparse(origin).hostname or "") not in allowed:
         return PlainTextResponse("Forbidden origin", 403)
     return await call_next(request)
 db.init()

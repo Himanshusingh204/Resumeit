@@ -1774,6 +1774,17 @@
       }
     }
 
+    /* Mobile: one-line sticky header, tools scroll sideways instead of wrapping into 3 rows */
+    @media (max-width: 600px) {
+      html, body { overflow-x: hidden; }
+      header.top { position: sticky; top: 0; z-index: 30; background: var(--bg, Canvas); padding-top: env(safe-area-inset-top); }
+      .brand .badge { display: none; }
+      .tn { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: 6px 2px 8px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+      .tn > * { flex: 0 0 auto; }
+      .tn::-webkit-scrollbar { display: none; }
+      main, .wrap { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation: none !important;
@@ -1921,6 +1932,10 @@
             <label><input type="checkbox" class="site" value="naukri" checked><span>Naukri</span></label>
             <label><input type="checkbox" class="site" value="glassdoor"><span>Glassdoor</span></label>
             <label><input type="checkbox" class="site" value="google"><span>Google</span></label>
+            <label><input type="checkbox" class="site" value="remotive"><span>Remotive</span></label>
+            <label><input type="checkbox" class="site" value="remoteok"><span>RemoteOK</span></label>
+            <label><input type="checkbox" class="site" value="jobicy"><span>Jobicy</span></label>
+            <label><input type="checkbox" class="site" value="arbeitnow"><span>Arbeitnow</span></label>
           </div>
         </fieldset>
         

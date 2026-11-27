@@ -4,7 +4,7 @@ Each (term, site) is scraped on its own: a blocked or broken board loses only it
 failure is written to the issues log instead of aborting the whole run."""
 import json
 
-from . import db
+from . import boards, db
 
 COUNTRY = {"in": "India", "us": "usa", "gb": "uk", "ca": "canada", "au": "australia", "de": "germany",
            "ae": "united arab emirates", "sg": "singapore"}
@@ -31,10 +31,13 @@ def scrape(term, location="", country="in", sites=("indeed", "linkedin", "naukri
             continue  # Naukri only covers India
         ref = f"{term} @ {site}"
         try:
-            rows = _jobspy(site_name=[site], search_term=term, location=where, is_remote=remote, google_search_term=f"{term} jobs {where or 'remote'}",
-                           results_wanted=results, hours_old=hours_old,
-                           country_indeed=COUNTRY.get(country, "india"), description_format="markdown",
-                           linkedin_fetch_description=True, verbose=0)
+            if site in boards.APIS:
+                rows = boards.search(site, term, results)
+            else:
+                rows = _jobspy(site_name=[site], search_term=term, location=where, is_remote=remote, google_search_term=f"{term} jobs {where or 'remote'}",
+                               results_wanted=results, hours_old=hours_old,
+                               country_indeed=COUNTRY.get(country, "india"), description_format="markdown",
+                               linkedin_fetch_description=True, verbose=0)
         except Exception as e:
             db.issue("scrape_failed", ref, e)
             continue

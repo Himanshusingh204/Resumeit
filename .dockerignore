@@ -1,0 +1,7 @@
+.git
+data
+jobs
+.env
+__pycache__
+tests
+docs/img

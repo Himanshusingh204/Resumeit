@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: resumeit
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_PASSWORD   # required: the app has no other login
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

@@ -15,7 +15,11 @@ def extract_text(name, data):
         return "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages)
     if name.lower().endswith(".docx"):
         from docx import Document
-        return "\n".join(p.text for p in Document(io.BytesIO(data)).paragraphs)
+        d = Document(io.BytesIO(data))
+        # page headers (often name/contact) and tables (many resumes are laid out in them) are not in d.paragraphs
+        parts = [p.text for sec in d.sections for p in sec.header.paragraphs] + [p.text for p in d.paragraphs]
+        parts += [c.text for t in d.tables for row in t.rows for c in dict.fromkeys(row.cells)]
+        return "\n".join(x for x in parts if x.strip())
     return data.decode("utf-8", "ignore")
 
 
@@ -156,6 +160,32 @@ def enrich_skills(profile, text, cap=25):
     return profile
 
 
+def _list(v):
+    return [v] if isinstance(v, (str, dict)) else [x for x in v or [] if x]
+
+
+def normalize(p, text):
+    """The AI sometimes returns a string for a list, null for a section, or misses the contact line: make the
+    profile the shape the rest of the app expects, and fill email/phone/links from the raw text."""
+    for k in ("name", "email", "phone", "location", "summary"):
+        p[k] = _s(p.get(k))
+    p["skills"] = list(dict.fromkeys(x.strip() for s in _list(p.get("skills")) for x in re.split(r"[;,\n]", str(s)) if x.strip()))
+    p["certifications"] = [str(x) for x in _list(p.get("certifications"))]
+    p["links"] = [str(x) for x in _list(p.get("links"))]
+    for k in ("experience", "projects", "education"):
+        p[k] = [x for x in _list(p.get(k)) if isinstance(x, dict)]
+    for x in p["experience"] + p["projects"]:
+        x["bullets"] = [str(b) for b in _list(x.get("bullets"))]
+    if not p["email"] and (m := re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text)):
+        p["email"] = m.group(0)
+    if not p["phone"] and (m := re.search(r"(?<!\d)(?:\+?\d[\s-]?){9,13}\d(?!\d)", text)):
+        p["phone"] = m.group(0).strip()
+    for m in re.findall(r"(?:https?://)?(?:www\.)?(?:linkedin\.com|github\.com)/[\w./%-]+", text):
+        if not any(m.rstrip("/") in l for l in p["links"]):
+            p["links"].append(m)
+    return p
+
+
 def parse_profile(text):
     p = ai.complete_json(
         "You convert a resume into structured JSON. Copy facts exactly; never add anything that is not written in the resume. "
@@ -164,7 +194,7 @@ def parse_profile(text):
         "supply chain, inventory management, accounts payable, import/export documentation, customer service, Python, SQL. "
         "Keep each as a short name (1-4 words), one per item, no duplicates, no sentences. Put licences and courses in `certifications`. "
         "Keep every job, project and degree. Use this shape (use empty values if absent): " + SCHEMA, text[:20000])
-    return enrich_skills(p, text[:20000]) if isinstance(p, dict) else p
+    return enrich_skills(normalize(p, text), text[:20000]) if isinstance(p, dict) else p
 
 
 def extract_terms(profile, n=5):
@@ -383,7 +413,7 @@ def render_pdf(r, template="classic", scale=1.0):
         src, out = Path(d) / "r.html", Path(d) / "r.pdf"
         src.write_text(render_html(r, template, scale), encoding="utf-8")
         try:  # DEVNULL: Edge's child processes can hold a pipe open and stall us; if it hangs after writing the PDF, we still use it
-            subprocess.run([browser, "--headless=new", "--disable-gpu", "--no-pdf-header-footer", f"--user-data-dir={d}/prof",
+            subprocess.run([browser, "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--no-pdf-header-footer", f"--user-data-dir={d}/prof",
                             f"--print-to-pdf={out}", src.as_uri()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
         except subprocess.TimeoutExpired:
             pass

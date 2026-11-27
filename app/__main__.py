@@ -10,8 +10,8 @@ LOCAL = ("127.0.0.1", "localhost")  # the app has no login: never listen on anyt
 
 def settings():
     host, port = os.getenv("HOST") or "127.0.0.1", os.getenv("PORT") or "8000"
-    if host not in LOCAL:
-        raise SystemExit(f"HOST={host} refused: Resumeit has no login, so it only listens on 127.0.0.1 / localhost")
+    if host not in LOCAL and not os.getenv("APP_PASSWORD"):
+        raise SystemExit(f"HOST={host} refused: Resumeit has no login, so it only listens on 127.0.0.1 / localhost unless APP_PASSWORD is set")
     if not port.isdigit() or not 0 < int(port) < 65536:
         raise SystemExit(f"PORT={port} is not a valid port number")
     return host, int(port)

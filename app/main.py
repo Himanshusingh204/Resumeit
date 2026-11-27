@@ -37,7 +37,7 @@ async def local_only(request, call_next):
     else:
         allowed = LOCAL_HOSTS
         if host not in allowed:
-            return PlainTextResponse("Forbidden host", 403)
+            return PlainTextResponse("Forbidden host. Hosted? Set the APP_PASSWORD environment variable and redeploy.", 403)
     if request.method not in ("GET", "HEAD", "OPTIONS") and origin and (urlparse(origin).hostname or "") not in allowed:
         return PlainTextResponse("Forbidden origin", 403)
     return await call_next(request)

@@ -65,14 +65,14 @@ flowchart LR
 
 | Path | Description |
 |---|---|
-| `app/main.py` | FastAPI application, route handlers, queue engine |
+| `app/main.py`, `app/__main__.py` | FastAPI application, route handlers, queue engine, CLI entry point (`python -m app`) |
 | `app/resume.py`, `app/guard.py`, `app/diff.py` | Profile tailoring, truth verification, 1-page fitter, and diff engine |
-| `app/scrape.py`, `app/fetch.py`, `app/details.py` | Job search scrapers, URL fetcher, salary & metadata parsers |
+| `app/scrape.py`, `app/boards.py`, `app/fetch.py`, `app/details.py`, `app/flags.py` | Job search scrapers, key-less board APIs, URL fetcher, salary & tag parsers |
 | `app/ai.py`, `app/cover.py` | Multi-provider AI adapters, cover letter generator |
 | `app/db.py`, `app/export.py` | SQLite database connection, PDF and DOCX export |
 | `app/scan.py`, `app/mcp_server.py` | Scheduled daily background scan, MCP server tool interface |
 | `static/index.html` | Modern, responsive, human-crafted single-page frontend |
-| `tests/` | Comprehensive offline pytest test suite |
+| `scripts/`, `tests/` | Helper scripts (`e2e_check.py`, `install_daily_task.bat`) and pytest test suite |
 
 ---
 
@@ -116,13 +116,14 @@ Open **`http://127.0.0.1:8000`** in your browser.
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Anthropic Claude API key and model (e.g. `claude-sonnet-5-5`). |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI API key and model (e.g. `gpt-4o`). |
 | `OPENCODE_BIN`, `OPENCODE_MODEL` | OpenCode CLI (`npm i -g opencode-ai`), free community models. |
-| `HOST`, `PORT` | Local server bind address (default `127.0.0.1:8000`). |
+| `HOST`, `PORT`, `LOG_LEVEL` | Server bind address (default `127.0.0.1:8000`) and uvicorn log level (`INFO`). |
+| `APP_PASSWORD` | Optional login password when hosting on `0.0.0.0` (any username). |
 
 ---
 
 ## 🛡️ Privacy & Zero Data Leak Guarantee
 
-- **100% Local-First**: The server strictly binds to `127.0.0.1` and rejects non-local `Host` headers and foreign `Origin` requests (DNS rebinding and drive-by protection).
+- **100% Local-First**: By default the server binds to `127.0.0.1` and rejects non-local `Host` headers and foreign `Origin` requests (DNS rebinding and drive-by protection). When `APP_PASSWORD` is set for self-hosting, it listens behind HTTP Basic Auth.
 - **Strictly Ignored Personal Data**: All applicant resumes, parsed databases (`data/resumeit.db`), logs (`data/issues.log`), and tailored exports (`jobs/`) are protected by comprehensive `.gitignore` rules. No personal information or credentials are ever pushed to GitHub.
 - **Direct AI Calls Only**: Your base profile is sent solely to your chosen, configured AI provider to rewrite relevant experience for the selected job posting. Nothing is sent to third-party tracking services.
 
@@ -147,7 +148,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-All 236 offline tests execute with stubbed AI and mock scrapers to verify guards, scrapers, APIs, exports, and UI contracts.
+The 243 tests execute with stubbed AI and mock scrapers to verify guards, scrapers, APIs, exports, and UI contracts (1 optional live OpenAI test skips without `OPENAI_API_KEY`, and `real_pdf` tests use a local Edge/Chrome browser when available).
 
 ---
 
@@ -160,7 +161,7 @@ Distributed under the [MIT License](LICENSE).
 ## ☁️ Free hosting (Render)
 
 1. Push to GitHub, then on [render.com](https://render.com) choose **New → Blueprint** and pick the repo (`render.yaml` + `Dockerfile` do the rest; Chromium for PDFs is installed in the image).
-2. Set **`APP_PASSWORD`** (required: the hosted app is behind a login, any username) and optionally `GEMINI_API_KEY`.
+2. Optionally set `GEMINI_API_KEY`. **Without `APP_PASSWORD` the site is open: anyone with the link can see your resume and use your AI key.** Set `APP_PASSWORD` to add a login (any username).
 3. Free tier caveats: the service sleeps after idle, and its disk is wiped on restart, so re-upload your resume after a restart and download resumes you want to keep. Fly.io / Railway / any Docker host work the same way.
 
 ## 🌍 More job sources

@@ -200,7 +200,7 @@
       font: 14px/1.55 var(--sans);
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
-      overflow-x: hidden;
+      overflow-x: clip;
     }
     
     button, input, select, textarea {
@@ -1446,6 +1446,10 @@
       padding: 0;
       box-shadow: none;
     }
+
+    .chat .chips:focus-within {
+      outline: none;
+    }
     
     .chat form {
       display: flex;
@@ -1776,12 +1780,13 @@
 
     /* Mobile: one-line sticky header, tools scroll sideways instead of wrapping into 3 rows */
     @media (max-width: 600px) {
-      html, body { overflow-x: hidden; }
+      html, body { overflow-x: clip; }
       header.top { position: sticky; top: 0; z-index: 30; background: var(--bg, Canvas); padding-top: env(safe-area-inset-top); }
       .brand .badge { display: none; }
       .tn { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: 6px 2px 8px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
       .tn > * { flex: 0 0 auto; }
       .tn::-webkit-scrollbar { display: none; }
+      .menu .pop { position: fixed; top: 56px; right: 12px; }
       main, .wrap { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
     }
 
@@ -1899,7 +1904,7 @@
         <div style="margin-top: 8px">
           <button class="btn sm" onclick="suggest()" id="sgb">
             <svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
-            Suggest from resume
+            <span class="lbl">Suggest from resume</span>
           </button>
         </div>
         
@@ -1967,7 +1972,7 @@
         <div style="margin-top: 16px">
           <button class="btn p full" id="gob" onclick="go()">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            Find jobs
+            <span class="lbl">Find jobs</span>
           </button>
         </div>
         
@@ -2055,15 +2060,24 @@
       <details class="fpanel" id="fdet">
         <summary>Filters <b id="fcnt" hidden></b></summary>
         <div class="bar2" id="flt" style="flex-wrap: wrap; gap: 8px; font-size: 12px">
-          <input type="text" id="fsal" aria-label="Minimum salary in lakh per year" placeholder="Min salary (LPA)" style="width: 125px" oninput="draw()" title="Lakh INR per year. Other currencies converted roughly. Jobs with unknown salary are hidden while this is set.">
+          <input type="text" id="fsal" aria-label="Minimum salary in lakh per year" placeholder="Min salary (LPA)" style="width: 125px" oninput="lim=PAGE;draw()" title="Lakh INR per year. Other currencies converted roughly. Jobs with unknown salary are hidden while this is set.">
           <label class="mut"><input type="checkbox" id="fhas" onchange="draw()"> salary shown</label>
           <select id="fmode" class="btn sm" aria-label="Work mode" onchange="draw()"><option value="">Any work mode</option><option value="remote">Remote</option><option value="hybrid">Hybrid</option><option value="onsite">On-site</option></select>
           <select id="ftype" class="btn sm" aria-label="Job type" onchange="draw()"><option value="">Any type</option><option value="full-time">Full-time</option><option value="contract">Contract</option><option value="internship">Internship</option><option value="part-time">Part-time</option></select>
           <select id="fage" class="btn sm" aria-label="Posted date" onchange="draw()"><option value="0">Any date</option><option value="1">Last 24h</option><option value="3">Last 3 days</option><option value="7">Last week</option></select>
-          <label class="mut"><input type="checkbox" id="hsr" checked onchange="hideSr=this.checked;draw()"> only my level (hide 5+, 20+ yrs jobs)</label>
+          <label class="mut"><input type="checkbox" id="hsr" checked onchange="hideSr=this.checked;draw()"> only jobs for my level</label>
+          <label class="mut" title="Jobs asking for more than this (+1) are hidden. Set it if your resume has no dates.">my experience <input type="number" id="myyrs" min="0" max="50" style="width: 64px" aria-label="My experience in years" onchange="setYears(this.value)"> yrs</label>
           <label class="mut"><input type="checkbox" id="fres" checked onchange="draw()"> India, or remote if abroad</label>
           <label class="mut"><input type="checkbox" id="fskill" checked onchange="draw()"> matches my resume skills</label>
           <label class="mut"><input type="checkbox" id="fwarn" onchange="draw()"> hide warnings (night shift, bond, unpaid...)</label>
+          <select id="fsite" class="btn sm" aria-label="Job board" onchange="draw()"><option value="">Any board</option></select>
+          <input type="text" id="floc" aria-label="Location contains" placeholder="Location (e.g. Pune)" style="width: 150px" oninput="lim=PAGE;draw()">
+          <select id="fskn" class="btn sm" aria-label="Minimum matching skills" onchange="draw()"><option value="0">Any skill match</option><option value="2">2+ skills match</option><option value="3">3+ skills match</option><option value="5">5+ skills match</option></select>
+          <select id="fexp" class="btn sm" aria-label="Experience asked" onchange="draw()"><option value="">Any experience asked</option><option value="fresher">Fresher friendly (0-1 yr or not stated)</option><option value="2">Up to 2 yrs</option><option value="3">Up to 3 yrs</option><option value="5">Up to 5 yrs</option></select>
+          <select id="fstat" class="btn sm" aria-label="Resume status" onchange="draw()"><option value="">Any status</option><option value="done">Resume ready</option><option value="new">Not built</option></select>
+          <label class="mut"><input type="checkbox" id="fhide" onchange="draw()"> hide jobs I applied / got rejected</label>
+          <input type="text" id="fnot" aria-label="Hide jobs containing these words" placeholder="Hide words: sales, CEO, intern" style="width: 230px" title="Comma separated. Jobs with any of these words in the title, company or location are hidden." oninput="lim=PAGE;draw()">
+          <button type="button" class="btn sm ghost" onclick="resetFilters()">Reset filters</button>
         </div>
       </details>
       
@@ -2364,7 +2378,6 @@
     let TPL = 'classic';
     let busyNow = false;
 
-    const getT = () => TPL;
     const setT = (v) => {
       TPL = v;
       post('/api/template', { t: v }).catch(() => {});
@@ -2387,6 +2400,7 @@
       TPL = data.template;
       $('tpl').value = TPL;
       $('pg').value = data.pages || 'auto';
+      $('myyrs').value = data.years;
       
       const isBadAi = data.ai.startsWith('NOT');
       window._aiBad = isBadAi;
@@ -2548,12 +2562,12 @@
     });
 
     $('auto').onchange = () => {
-      $('gob').textContent = $('auto').checked ? 'Find jobs and build resumes' : 'Find jobs';
+      $('gob').querySelector('.lbl').textContent = $('auto').checked ? 'Find jobs and build resumes' : 'Find jobs';
     };
 
     async function suggest() {
       $('sgb').disabled = true;
-      $('sgb').textContent = 'Reading resume...';
+      $('sgb').querySelector('.lbl').textContent = 'Reading resume...';
       try {
         const res = await api('/api/terms');
         res.terms.forEach(addTerm);
@@ -2562,7 +2576,7 @@
         toast(err.message, 1);
       }
       $('sgb').disabled = false;
-      $('sgb').textContent = 'Suggest from resume';
+      $('sgb').querySelector('.lbl').textContent = 'Suggest from resume';
     }
 
     async function go() {
@@ -2616,14 +2630,14 @@
     }
 
     async function pending() {
-      const ids = jobs.filter((x) => (x.status === 'new' || x.status === 'error') && fitOf(x).length).map((x) => x.id);
+      const ids = jobs.filter((x) => (x.status === 'new' || x.status === 'error') && fitOf(x).length && !x.senior && x.location_ok).map((x) => x.id);
       const est = await post('/api/estimate', { ids }).catch(() => ({ ai_calls: ids.length }));
       const n = est.ai_calls;
       
       if (!confirm(`Build resumes for ${n} jobs that match your skills? This uses about ${n} AI calls and takes a while. You can stop the queue any time.`)) return;
       
       try {
-        const res = await api('/api/jobs/tailor-pending', { method: 'POST' });
+        const res = await post('/api/jobs/tailor-pending', { ids });
         toast(`${res.queued} queued.`);
       } catch (err) {
         toast(err.message, 1);
@@ -2766,7 +2780,18 @@
 
     function rank(j) {
       const m = sc(j);
-      return m.score != null ? m.score : Math.min(99, fitOf(j).length * 8);
+      const base = m.score != null ? m.score : Math.min(99, fitOf(j).length * 8);
+      return base - (j.senior ? 60 : 0) + (j.location_ok ? 3 : 0) + (j.age_days != null && j.age_days <= 3 ? 2 : 0);
+    }
+
+    async function setYears(v) {
+      try {
+        await api('/api/years', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ years: v === '' ? null : parseInt(v, 10) }) });
+        await tick();
+        toast('Showing jobs for ' + ($('myyrs').value || 'your') + ' years of experience');
+      } catch (err) {
+        toast(err.message, 1);
+      }
     }
 
     function infoLine(j) {
@@ -2848,6 +2873,7 @@
 
     function draw() {
       const box = $('jobs');
+      saveFilters();
       drawTabs();
       
       let list = jobs.filter((j) => inTab(j, filter) && shown(j));
@@ -2911,7 +2937,14 @@
         $('hsr').checked,
         $('fres').checked,
         $('fskill').checked,
-        $('fwarn').checked
+        $('fwarn').checked,
+        $('fsite').value,
+        $('floc').value.trim(),
+        +$('fskn').value,
+        $('fexp').value,
+        $('fstat').value,
+        $('fhide').checked,
+        $('fnot').value.trim()
       ].filter(Boolean).length;
       
       $('fcnt').textContent = filterCount;
@@ -2935,11 +2968,33 @@
     }
 
     let hideSr=true;
+    const FIDS = ['fsal', 'fhas', 'fmode', 'ftype', 'fage', 'hsr', 'fres', 'fskill', 'fwarn', 'fsite', 'floc', 'fskn', 'fexp', 'fstat', 'fhide', 'fnot'];
+    function saveFilters() {
+      try {
+        localStorage.setItem('flt', JSON.stringify(Object.fromEntries(FIDS.map((id) => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value]))));
+      } catch (e) {}
+    }
+    function loadFilters() {
+      try {
+        const v = JSON.parse(localStorage.getItem('flt') || '{}');
+        FIDS.forEach((id) => { if (id in v && $(id)) { if ($(id).type === 'checkbox') $(id).checked = v[id]; else $(id).value = v[id]; } });
+        hideSr = $('hsr').checked;
+      } catch (e) {}
+    }
+    // the board list comes from the jobs you actually have
+    function fillSites() {
+      const sel = $('fsite'), cur = sel.value, sites = [...new Set(jobs.map((j) => j.site).filter(Boolean))].sort();
+      if (sel.options.length - 1 === sites.length) return;
+      sel.innerHTML = '<option value="">Any board</option>' + sites.map((x) => `<option>${esc(x)}</option>`).join('');
+      sel.value = sites.includes(cur) ? cur : '';
+    }
     let pid = 0;
 
     function resetFilters() {
       lim = PAGE;
-      ['fhas', 'hsr', 'fres', 'fskill', 'fwarn'].forEach((id) => $(id).checked = false);
+      ['fhas', 'hsr', 'fres', 'fskill', 'fwarn', 'fhide'].forEach((id) => $(id).checked = false);
+      ['fsite', 'floc', 'fexp', 'fstat', 'fnot'].forEach((id) => $(id).value = '');
+      $('fskn').value = '0';
       hideSr = false;
       $('fsal').value = '';
       $('fmode').value = $('ftype').value = '';
@@ -2961,7 +3016,20 @@
       if ($('fres').checked && !j.location_ok) return false;
       if ($('fskill').checked && !fitOf(j).length) return false;
       if ($('fwarn').checked && (j.tags || []).length) return false;
-      
+      if ($('fsite').value && j.site !== $('fsite').value) return false;
+      const loc = $('floc').value.trim().toLowerCase();
+      if (loc && !`${j.location || ''} ${j.title}`.toLowerCase().includes(loc)) return false;
+      if (fitOf(j).length < +$('fskn').value) return false;
+      const ex = $('fexp').value;
+      if (ex === 'fresher' && j.min_years > 1) return false;
+      if (ex && ex !== 'fresher' && j.min_years > +ex) return false;
+      const bad = $('fnot').value.split(/[,;]/).map((w) => w.trim().toLowerCase()).filter(Boolean);
+      if (bad.length) {
+        const hay = `${j.title} ${j.company} ${j.location || ''}`.toLowerCase();
+        if (bad.some((w) => hay.includes(w))) return false;
+      }
+      if ($('fstat').value && j.status !== $('fstat').value) return false;
+      if ($('fhide').checked && ['Applied', 'Rejected'].includes(j.track)) return false;
       return true;
     }
 
@@ -3217,6 +3285,7 @@
         ]);
         
         jobs = jobsRes;
+        fillSites();
         const nowDone = new Set(jobsRes.filter((x) => x.status === 'done').map((x) => x.id));
         
         if (prevDone) {
@@ -3254,7 +3323,7 @@
         if (!isBusy) runActive = false;
         
         $('gob').disabled = statusRes.scraping;
-        $('gob').textContent = statusRes.scraping
+        $('gob').querySelector('.lbl').textContent = statusRes.scraping
           ? 'Working...'
           : ($('auto').checked ? 'Find jobs and build resumes' : 'Find jobs');
           
@@ -3262,7 +3331,7 @@
         $('st').textContent = statusRes.msg || '';
         $('ic').textContent = issuesRes.length;
         
-        const pendingCount = jobsRes.filter((x) => (x.status === 'new' || x.status === 'error') && fitOf(x).length).length;
+        const pendingCount = jobsRes.filter((x) => (x.status === 'new' || x.status === 'error') && fitOf(x).length && !x.senior && x.location_ok).length;
         const queuedCount = jobsRes.filter((x) => x.status === 'queued').length;
         
         $('pendb').hidden = !(pendingCount && profOk && !statusRes.scraping);
@@ -3294,6 +3363,7 @@
     });
     
     // Initial load: Profile first, then tick
+    loadFilters();
     loadP().catch(() => {}).finally(tick);
   </script>
 </body>

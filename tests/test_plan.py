@@ -506,3 +506,12 @@ def test_chat_edit_needs_a_built_resume_and_a_message(profile, job_row):
     assert client.post(f"/api/jobs/{jid}/chat", json={"message": "x"}).status_code == 400
     assert client.post(f"/api/jobs/{jid}/chat", json={"message": "  "}).status_code == 400
     assert client.post("/api/jobs/9999/chat", json={"message": "x"}).status_code == 404
+
+
+def test_unknown_years_default_hides_senior_and_company_claims_are_ignored():
+    assert flags.my_years({"experience": [{"start": "", "end": ""}]}) == 1  # no dates: never "unknown"
+    assert flags.my_years({"summary": "2 years of experience"}) == 2
+    assert flags.my_years({}, override=6) == 6
+    assert flags.is_senior(flags.requirements("10+ years of experience required"), 1)
+    assert flags.is_senior({}, 1, "Senior Logistics Lead") and not flags.is_senior({}, 5, "Senior Lead")
+    assert flags.requirements("We have 15 years of experience in logistics")["min_years"] is None

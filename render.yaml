@@ -5,7 +5,7 @@ services:
     plan: free
     healthCheckPath: /api/health
     envVars:
-      - key: APP_PASSWORD   # required: the app has no other login
+      - key: APP_PASSWORD   # optional: set it to lock the site behind a login (any username)
         sync: false
       - key: GEMINI_API_KEY
         sync: false

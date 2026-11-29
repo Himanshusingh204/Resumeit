@@ -73,13 +73,16 @@ GEMINI_FALLBACKS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-fl
 
 
 def _gemini(system, user):
+    key = _gemini_key()
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY is not set in .env")
     models = [m for m in dict.fromkeys([os.getenv("GEMINI_MODEL"), *GEMINI_FALLBACKS]) if m]
     body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {"responseMimeType": "application/json"} if "ONE valid JSON" in system else {}}
     for model in models:  # 404 = model retired for this key, 429/503 = busy: try the next one
         try:
             r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", timeout=45,
-                           headers={"x-goog-api-key": _gemini_key()},  # header, not the URL, so the key never lands in logs
+                           headers={"x-goog-api-key": key},  # header, not the URL, so the key never lands in logs
                            json=body)
         except httpx.TimeoutException:
             if model == models[-1]:

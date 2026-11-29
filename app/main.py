@@ -35,9 +35,10 @@ async def local_only(request, call_next):
             return PlainTextResponse("Login required", 401, {"WWW-Authenticate": 'Basic realm="Resumeit"'})
         allowed = (host,)
     else:
-        allowed = LOCAL_HOSTS
+        public = os.getenv("HOST", "127.0.0.1") not in ("127.0.0.1", "localhost")  # deployed (Render/Docker): any host name is fine
+        allowed = (host,) if public else LOCAL_HOSTS
         if host not in allowed:
-            return PlainTextResponse("Forbidden host. Hosted? Set the APP_PASSWORD environment variable and redeploy.", 403)
+            return PlainTextResponse("Forbidden host. Run it locally, or deploy it with HOST=0.0.0.0.", 403)
     if request.method not in ("GET", "HEAD", "OPTIONS") and origin and (urlparse(origin).hostname or "") not in allowed:
         return PlainTextResponse("Forbidden origin", 403)
     return await call_next(request)
@@ -94,6 +95,8 @@ def _tailor(jid):
 
 def _score_fit(ids=None):
     """Free, no-AI check: which of your skills a job mentions. Lets you pick jobs before spending AI calls."""
+    if ids is not None and not ids:
+        return
     profile = db.kv_get("profile")
     if resume.profile_problem(profile):
         return
@@ -134,6 +137,10 @@ def _queue(ids):
     return futures
 
 
+def _years():
+    return flags.my_years(db.kv_get("profile"), db.kv_get("my_years"))
+
+
 def _need_profile():
     bad = resume.profile_problem(db.kv_get("profile"))
     if bad:
@@ -171,7 +178,22 @@ def health():
 @app.get("/api/profile")
 def get_profile():
     p = db.kv_get("profile")
-    return {"profile": p, "ai": _ai_name(), "problem": resume.profile_problem(p), "template": db.kv_get("template") or "classic", "pages": _pages()}
+    return {"profile": p, "ai": _ai_name(), "problem": resume.profile_problem(p), "template": db.kv_get("template") or "classic", "pages": _pages(),
+            "years": _years(), "years_set": db.kv_get("my_years") is not None}
+
+
+class Years(BaseModel):
+    years: int | None = None  # None = work it out from the resume
+
+
+@app.post("/api/years")
+def set_years(b: Years):
+    """Your experience in years. Used to hide jobs that ask for much more."""
+    if b.years is None:
+        db.x("DELETE FROM kv WHERE k='my_years'")
+    else:
+        db.kv_set("my_years", max(0, min(b.years, 50)))
+    return {"years": _years()}
 
 
 class Tpl(BaseModel):
@@ -347,13 +369,19 @@ def search(s: Search):
     return state
 
 
+class Ids(BaseModel):
+    ids: list[int] = []
+
+
 @app.post("/api/jobs/tailor-pending")
-def tailor_pending():
+def tailor_pending(b: Ids | None = None):
     """Build resumes for jobs still queued or failed (e.g. after fixing a bad profile)."""
     _need_profile()
     if state["scraping"]:
         raise HTTPException(409, "A search is running; its jobs are already queued")
     ids = [r["id"] for r in db.q("SELECT id FROM jobs WHERE status IN ('new','error') ORDER BY id DESC")]
+    if b and b.ids:  # the page sends only the jobs you can see (not senior / abroad ones), so no AI call is wasted
+        ids = [i for i in ids if i in set(b.ids)]
     return {"queued": len(_queue(ids))}  # jobs unrelated to the resume are skipped, not counted
 
 
@@ -386,6 +414,7 @@ def add_job(m: Manual):
         raise HTTPException(409, "Job already added")
     jid = db.x("INSERT INTO jobs(url,site,title,company,description) VALUES(?,?,?,?,?)",
                url, "manual", title or "Job", company or "-", desc)
+    _score_fit([jid])
     _score_req()
     _score_info()
     fast_pool.submit(_tailor, jid)
@@ -405,11 +434,11 @@ def jobs(hide_senior: bool = False, track: str = "", min_salary: float = 0, has_
     only_my_skills: keep jobs that mention at least one skill from your resume."""
     rows = db.q("SELECT id,url,site,title,company,location,posted,status,error,match,fit,req,info,flag,track,tracked_at,"
                 "(cover IS NOT NULL) AS has_cover FROM jobs ORDER BY id DESC")
-    years = flags.profile_years(db.kv_get("profile"))
+    years = _years()
     out = []
     for j in rows:
         req = flags.parse(j.pop("req"))
-        j["flags"], j["senior"] = flags.labels(req), flags.is_senior(req, years)
+        j["flags"], j["senior"], j["min_years"] = flags.labels(req), flags.is_senior(req, years, j["title"]), req.get("min_years")
         info = details.parse(j.pop("info"))
         j.update(salary=info.get("salary"), salary_lakh=info.get("salary_lakh"), salary_src=info.get("salary_src"),
                  mode=info.get("mode"), jtype=info.get("type"), tags=info.get("tags") or [], age_days=details.age_days(j["posted"]))
@@ -484,7 +513,10 @@ def cover_letter(jid: int):
 
 def _refit(jid):
     """Re-render an already built resume to one page. No AI call; only removes content."""
-    j = db.q("SELECT * FROM jobs WHERE id=?", jid)[0]
+    rows = db.q("SELECT * FROM jobs WHERE id=?", jid)
+    if not rows:
+        return
+    j = rows[0]
     try:
         _, r2, flag = export.save_fit(j, json.loads(j["resume"]), flags.parse(j["match"]), db.kv_get("template") or "classic", _pages())
         db.x("UPDATE jobs SET resume=?, flag=? WHERE id=?", json.dumps(r2), flag, jid)
@@ -501,10 +533,6 @@ def refit_all():
     for i in ids:
         pool.submit(_refit, i)
     return {"queued": len(ids)}
-
-
-class Ids(BaseModel):
-    ids: list[int] = []
 
 
 @app.post("/api/estimate")
@@ -651,9 +679,10 @@ def delete(jid: int):
 
 
 @app.get("/api/jobs/{jid}/resume.{fmt}")
-def download(jid: int, fmt: str, t: str = "classic"):
+def download(jid: int, fmt: str, t: str | None = None):
     if fmt not in ("html", "pdf", "docx"):
         raise HTTPException(404)
+    t = t or db.kv_get("template") or "classic"
     j = job(jid)
     if not j["resume"]:
         raise HTTPException(409, "Resume not ready")

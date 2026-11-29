@@ -50,7 +50,11 @@ def truth_problems(r, profile):
             out.append(f"education not in profile: {x.get('degree')} {x.get('school')}")
     certs = {_n(c) for c in profile.get("certifications") or []}
     out += [f"certification not in profile: {c}" for c in r.get("certifications") or [] if _n(c) not in certs]
-    text = " ".join([r.get("summary") or ""] + [b for k in ("experience", "projects") for x in r.get(k) or [] for b in x.get("bullets") or []])
+    text = " ".join(
+        [str(r.get("summary") or "")]
+        + [str(b) for k in ("experience", "projects") for x in r.get(k) or []
+           for b in (x.get("bullets") if isinstance(x.get("bullets"), list) else [])]
+    )
     new = numbers(text) - _profile_numbers(profile)
     if new:
         out.append("numbers not in profile: " + ", ".join(sorted(new)))

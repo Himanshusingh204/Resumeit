@@ -264,6 +264,9 @@ def chat_edit(profile, current, message, job):
     jd = f"{job['title']} at {job['company']}\n\n{job['description'] or ''}"[:6000]
     out = ai.complete_json(CHAT_RULES, f"CANDIDATE PROFILE:\n{json.dumps(profile)}\n\nJOB:\n{jd}\n\n"
                                        f"CURRENT RESUME:\n{json.dumps(current)}\n\nCANDIDATE MESSAGE:\n{message}")
+    if not isinstance(out, dict) or not isinstance(out.get("resume"), dict):
+        reply = out.get("reply") if isinstance(out, dict) else None
+        raise ValueError(str(reply or "AI did not return an updated resume"))
     return out["resume"], str(out.get("reply") or "Done.")[:300]
 
 
@@ -412,16 +415,25 @@ def render_pdf(r, template="classic", scale=1.0):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         src, out = Path(d) / "r.html", Path(d) / "r.pdf"
         src.write_text(render_html(r, template, scale), encoding="utf-8")
-        try:  # DEVNULL: Edge's child processes can hold a pipe open and stall us; if it hangs after writing the PDF, we still use it
-            subprocess.run([browser, "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--no-pdf-header-footer", f"--user-data-dir={d}/prof",
-                            f"--print-to-pdf={out}", src.as_uri()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-        except subprocess.TimeoutExpired:
-            pass
-        for _ in range(100):  # Edge can exit before the PDF is flushed
-            if out.exists() and out.stat().st_size:
-                time.sleep(0.2)
-                return out.read_bytes()
-            time.sleep(0.2)
+        p = subprocess.Popen(
+            [browser, "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--no-pdf-header-footer",
+             f"--user-data-dir={d}/prof", f"--print-to-pdf={out}", src.as_uri()],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        end, size = time.time() + 40, -1
+        while time.time() < end:  # DEVNULL: Edge's children can stall us. Take the PDF as soon as it stops growing, do not wait for Edge to exit
+            n = out.stat().st_size if out.exists() else 0
+            if n and n == size:
+                break
+            size = n
+            if p.poll() is not None and not n:
+                break
+            time.sleep(0.25)
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+        if out.exists() and out.stat().st_size:
+            return out.read_bytes()
         raise RuntimeError("PDF export timed out; use the HTML or DOCX download")
 
 

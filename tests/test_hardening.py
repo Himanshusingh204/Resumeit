@@ -93,8 +93,7 @@ def test_server_settings(monkeypatch):
     monkeypatch.setenv("PORT", "9001")
     assert entry.settings() == ("127.0.0.1", 9001)
     monkeypatch.setenv("HOST", "0.0.0.0")
-    with pytest.raises(SystemExit):
-        entry.settings()
+    assert entry.settings() == ("0.0.0.0", 9001)  # public deploy no longer needs a password
     monkeypatch.setenv("HOST", "localhost")
     monkeypatch.setenv("PORT", "abc")
     with pytest.raises(SystemExit):

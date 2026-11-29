@@ -22,7 +22,15 @@ def test_hosted_needs_password(monkeypatch):
 
 def test_not_hosted_still_local_only(monkeypatch):
     monkeypatch.delenv("APP_PASSWORD", raising=False)
+    monkeypatch.setenv("HOST", "127.0.0.1")
     assert c.get("/api/health").status_code == 403
+
+
+def test_public_without_password_loads(monkeypatch):
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+    monkeypatch.setenv("HOST", "0.0.0.0")
+    assert c.get("/api/health").status_code == 200
+    assert c.post("/api/queue/stop", headers={"origin": "https://evil.com"}).status_code == 403
 
 
 def test_api_board_rows_are_stored_and_filtered(monkeypatch):

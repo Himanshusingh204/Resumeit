@@ -40,10 +40,10 @@ def run(max_resumes=None):
     main._score_fit(ids)
     main._score_req()
     main._score_info()
-    years = flags.profile_years(profile)
+    years = main._years()
     picks = []
     for jid in ids:
-        j = db.q("SELECT id,fit,req,info,location,site FROM jobs WHERE id=?", jid)[0]
+        j = db.q("SELECT id,title,fit,req,info,location,site FROM jobs WHERE id=?", jid)[0]
         info = details.parse(j["info"])
         if cfg.get("min_salary_lakh") and info.get("salary_lakh") is not None and info["salary_lakh"] < cfg["min_salary_lakh"]:
             out["skipped_filters"] += 1  # only when a salary is known and too low; unknown salary is kept
@@ -54,7 +54,7 @@ def run(max_resumes=None):
             continue
         if not json.loads(j["fit"] or "[]"):
             continue  # none of your skills: no AI call
-        if cfg.get("hide_senior", True) and flags.is_senior(flags.parse(j["req"]), years):
+        if cfg.get("hide_senior", True) and flags.is_senior(flags.parse(j["req"]), years, j["title"]):
             out["skipped_senior"] += 1
             continue
         picks.append((len(json.loads(j["fit"])), jid))

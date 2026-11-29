@@ -42,6 +42,7 @@ def _fetch(site, term):
 
 def search(site, term, results=20):
     """Jobs whose title shares a word with the search term (the feeds are small, so we filter here)."""
-    words = {w for w in re.findall(r"\w+", term.lower()) if len(w) > 2}
+    tokens = re.findall(r"\w+", term.lower())
+    words = {w for w in tokens if len(w) > 2} or {w for w in tokens if len(w) >= 2} or set(tokens)
     rows = [r for r in _fetch(site, term) if r["title"] and words & set(re.findall(r"\w+", r["title"].lower()))]
     return rows[:results]

@@ -23,7 +23,16 @@ def test_hosted_needs_password(monkeypatch):
 def test_not_hosted_still_local_only(monkeypatch):
     monkeypatch.delenv("APP_PASSWORD", raising=False)
     monkeypatch.setenv("HOST", "127.0.0.1")
+    monkeypatch.delenv("RENDER", raising=False)
     assert c.get("/api/health").status_code == 403
+
+
+def test_render_without_host_env_loads(monkeypatch):
+    """Render service started without our Dockerfile (no HOST env) must still answer its public host name."""
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+    monkeypatch.delenv("HOST", raising=False)
+    monkeypatch.setenv("RENDER", "true")
+    assert c.get("/api/health", headers={"host": "resumeit-he9g.onrender.com"}).status_code == 200
 
 
 def test_public_without_password_loads(monkeypatch):

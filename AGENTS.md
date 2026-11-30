@@ -12,7 +12,7 @@ reviews, downloads PDF/DOCX and applies **by hand**.
 1. **Never auto-apply.** No forms, emails, "Easy Apply". "Applied" status is set only by the user's click (`/api/jobs/{id}/track`).
 2. **No lies in resumes.** Only facts from the profile. Enforced in code by `app/guard.py` (not only by the prompt).
 3. **One page** (two if really needed). Enforced by `resume.fit_one_page` / `export.save_fit`.
-4. Local by default (127.0.0.1, non-local Host rejected). Deployed with `HOST=0.0.0.0` any host works; `APP_PASSWORD` is optional and adds HTTP Basic auth.
+4. Local by default (127.0.0.1, non-local Host rejected). Deployed with `HOST=0.0.0.0` (or on Render, `RENDER` env set) any host works; `APP_PASSWORD` is optional and adds HTTP Basic auth.
 5. Finding jobs must not spend AI calls unless the user asks (`auto` flag / Build button).
 
 ## Run, test

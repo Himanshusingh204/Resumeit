@@ -35,8 +35,8 @@ async def local_only(request, call_next):
             return PlainTextResponse("Login required", 401, {"WWW-Authenticate": 'Basic realm="Resumeit"'})
         allowed = (host,)
     else:
-        # Deployed (Docker HOST=0.0.0.0, or Render, which sets RENDER=true even when started without our Dockerfile): any host name is fine
-        public = os.getenv("HOST", "127.0.0.1") not in ("127.0.0.1", "localhost") or bool(os.getenv("RENDER"))
+        # Deployed (Docker HOST=0.0.0.0, or Render, which sets RENDER / RENDER_EXTERNAL_HOSTNAME): any host name is fine
+        public = (os.getenv("HOST") or "127.0.0.1") not in ("127.0.0.1", "localhost") or bool(os.getenv("RENDER") or os.getenv("RENDER_EXTERNAL_HOSTNAME"))
         allowed = (host,) if public else LOCAL_HOSTS
         if host not in allowed:
             return PlainTextResponse("Forbidden host. Run it locally, or deploy it with HOST=0.0.0.0.", 403)

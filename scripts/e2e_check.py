@@ -300,7 +300,7 @@ def desktop(b):
         page.click("#aiPill"); view_dialog("#adlg", "03-ai-help")
         body = page.inner_text("#adlg"); assert "aistudio.google.com/apikey" in body and "GEMINI_API_KEY" in body and "Restart" in body, body
         assert page.get_attribute("#adlg a", "href") == "https://aistudio.google.com/apikey"
-        page.click("#adlg >> text=Close"); expect(page.locator("#adlg")).not_to_be_visible()
+        page.click("#adlg button[aria-label='Close']"); expect(page.locator("#adlg")).not_to_be_visible()
     with step("uploading with no AI explains the fix (500 + how-to opens)"):
         ALLOWED.add(500); upload_text(RESUME_TEXT); expect(page.locator("#adlg")).to_be_visible(); page.keyboard.press("Escape")
         expect(page.locator("#adlg")).not_to_be_visible(); AI_ON[0] = True; page.reload(); page.wait_for_function("()=>document.getElementById('skel').hidden")
@@ -555,7 +555,11 @@ def pdf_checks():
 if __name__ == "__main__":
     t_start = time.time()
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless="--headed" not in sys.argv)
+        headless = "--headed" not in sys.argv
+        try:
+            browser = p.chromium.launch(headless=headless)
+        except Exception:
+            browser = p.chromium.launch(channel="msedge", headless=headless)
         try:
             desktop(browser)
             pdf_checks()

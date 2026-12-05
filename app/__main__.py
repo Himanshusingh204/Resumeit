@@ -9,7 +9,8 @@ LOCAL = ("127.0.0.1", "localhost")
 
 
 def settings():
-    host, port = os.getenv("HOST") or "127.0.0.1", os.getenv("PORT") or "8000"
+    default_host = "0.0.0.0" if (os.getenv("RENDER") or os.getenv("RENDER_EXTERNAL_HOSTNAME")) else "127.0.0.1"
+    host, port = os.getenv("HOST") or default_host, os.getenv("PORT") or "8000"
     if host not in LOCAL and not os.getenv("APP_PASSWORD"):
         logging.getLogger("resumeit").warning("Public mode WITHOUT a password: anyone with the link can see your resume. Set APP_PASSWORD to lock it.")
     if not port.isdigit() or not 0 < int(port) < 65536:

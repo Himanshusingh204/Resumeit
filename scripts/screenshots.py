@@ -47,7 +47,10 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 out = ROOT / "docs" / "img"; out.mkdir(parents=True, exist_ok=True)
 url = f"http://127.0.0.1:{port}/"
 with sync_playwright() as p:
-    b = p.chromium.launch()
+    try:
+        b = p.chromium.launch()
+    except Exception:
+        b = p.chromium.launch(channel="msedge")
     for theme, suffix in (("light", ""), ("dark", "-dark")):
         pg = b.new_page(viewport={"width": 1360, "height": 860}, color_scheme=theme)
         pg.goto(url); pg.wait_for_selector(".job"); pg.wait_for_timeout(500)

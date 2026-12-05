@@ -148,7 +148,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The 243 tests execute with stubbed AI and mock scrapers to verify guards, scrapers, APIs, exports, and UI contracts (1 optional live OpenAI test skips without `OPENAI_API_KEY`, and `real_pdf` tests use a local Edge/Chrome browser when available).
+The 244 tests execute with stubbed AI and mock scrapers to verify guards, scrapers, APIs, exports, and UI contracts (1 optional live OpenAI test skips without `OPENAI_API_KEY`, and `real_pdf` tests use a local Edge/Chrome browser when available).
 
 ---
 

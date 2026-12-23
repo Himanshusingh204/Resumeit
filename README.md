@@ -152,7 +152,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The 304 tests execute with stubbed AI and mock scrapers to verify guards, scrapers, APIs, exports, and UI contracts (1 optional live OpenAI test skips without `OPENAI_API_KEY`, and `real_pdf` tests use a local Edge/Chrome browser when available).
+The 306 tests execute with stubbed AI and mock scrapers to verify guards, scrapers, APIs, exports, and UI contracts (1 optional live OpenAI test skips without `OPENAI_API_KEY`, and `real_pdf` tests use a local Edge/Chrome browser when available).
 
 ---
 
@@ -164,7 +164,7 @@ Distributed under the [MIT License](LICENSE).
 
 ## ☁️ Free hosting (Render)
 
-1. Push to GitHub, then on [render.com](https://render.com) choose **New → Blueprint** and pick the repo (`render.yaml` + `Dockerfile` do the rest; Chromium for PDFs is installed in the image).
+1. Push to GitHub, then on [render.com](https://render.com) choose **New → Blueprint** and pick the repo (`render.yaml` + `Dockerfile` do the rest; Chromium for PDFs is installed in the image). A plain Python service works too: it has no browser, so the app downloads a fixed, checksum-verified Chromium when it starts (about 75 MB, `app/chromium.py`). PDFs are ready some seconds after a start.
 2. Optionally set `GEMINI_API_KEY`. **Without `APP_PASSWORD` the site is open: anyone with the link can see your resume and use your AI key.** They can also delete your data. Set `APP_PASSWORD` to add a login (any username); this is strongly recommended. The app shows a warning while the site is open.
 3. Free tier caveats: the service sleeps after idle, and its disk is wiped on restart, so use **More > Backup** before you leave and **Restore** after a restart, or on a paid plan mount a disk and set `DATA_DIR` and `JOBS_DIR` to it. Fly.io / Railway / any Docker host work the same way.
 

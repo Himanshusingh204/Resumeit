@@ -4,7 +4,7 @@ from pathlib import Path
 
 from websockets.sync.client import connect
 
-from . import ai
+from . import ai, chromium
 
 SCHEMA = """{"name":"","email":"","phone":"","location":"","links":["url"],"summary":"",
 "skills":["..."],"experience":[{"company":"","title":"","start":"","end":"","bullets":["..."]}],
@@ -411,6 +411,7 @@ def _browser():
     for n in ("msedge", "chrome", "google-chrome", "chromium", "chromium-browser"):
         if shutil.which(n):
             return shutil.which(n)
+    return chromium.path()
 
 
 def _kill_tree(p):
@@ -431,7 +432,7 @@ class _Printer:
     Starting a browser costs far more than printing, and fitting a long resume to one page can take a dozen prints."""
 
     def __init__(self):
-        browser = _browser()
+        browser = _browser() or chromium.install()
         if not browser:
             raise RuntimeError("Edge/Chrome not found for PDF export; use the HTML or DOCX download")
         self.dir, self.ws, self.n = tempfile.TemporaryDirectory(ignore_cleanup_errors=True), None, 0

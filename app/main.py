@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
-from . import ai, config, cover, db, details, diff, export, fetch, flags, guard, resume, scrape
+from . import ai, chromium, config, cover, db, details, diff, export, fetch, flags, guard, resume, scrape
 
 log = logging.getLogger("resumeit")
 
@@ -25,6 +25,8 @@ def _reset_queue():
 @asynccontextmanager
 async def _lifespan(_app):
     _reset_queue()  # only when the web server starts: the daily scan and the MCP server import this module too
+    if not resume._browser() and chromium.supported():
+        chromium.install_in_background()
     yield
 
 

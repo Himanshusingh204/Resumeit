@@ -29,6 +29,7 @@ Stack: Python 3.12+, FastAPI, SQLite (`data/resumeit.db`), JobSpy, headless Chro
 |---|---|
 | `app/main.py` | FastAPI app: all `/api/*` routes, build queue (`_tailor`, `_queue`), jobs list + filters (`/api/jobs`), auth middleware |
 | `app/resume.py` | Resume parsing (PDF/DOCX/TXT -> profile JSON), keyword extraction, `relevance()` skill matching, tailoring prompts, 7 HTML templates, PDF/DOCX render, one-page fit |
+| `app/chromium.py` | Public Linux hosts without a browser: downloads a pinned, checksum-verified Chromium for PDFs. To update: change `VERSION` and `SHA512`, then try it in a Debian 12 container with 512 MB |
 | `app/ai.py` | AI provider switch: Gemini, Claude CLI, Anthropic, OpenAI, OpenCode (`AI_PROVIDER` in `.env`); retries busy answers, readable errors, optional `AI_MAX_CALLS_PER_DAY` |
 | `app/config.py` | Loads `.env`, folders (`DATA_DIR`, `JOBS_DIR`), `is_public()`. Import settings from here |
 | `app/guard.py` | Truth guard: rejects any skill/title/company/number not in the profile, and exaggeration (see below) |

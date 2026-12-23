@@ -61,9 +61,11 @@ warning `#fbbf24 / #3a1d05 / #78350f`, error `#f87171 / #3b0d0c / #7f1d1d`, info
 - **Desktop (> 980 px):** top bar, then two columns — **left sidebar** (setup steps) and **right main area** (jobs).
 - **Tablet / mobile (<= 980 px):** single column; setup cards stack above the job list.
 - **Top bar:** logo "Resumeit", AI status pill (green dot = AI ready), Template select, Length select, theme toggle, menu.
-  On phones it is one sticky line; extra controls scroll sideways.
+  On phones the controls wrap so all of them stay visible, and the header scrolls away with the page. Below 980 px a
+  "See N jobs" link jumps past the setup cards.
 - **Left sidebar — 3 numbered steps:** (1) Upload resume (drop zone, "Paste text"), (2) Find jobs (search terms chips,
   location, boards, "Find jobs" button, optional "also build resumes"), (3) Add a job by link/paste.
+- **Hosted notice:** when the app runs on a public address, a warning strip sits above the jobs (no password set; data can be lost).
 - **Main area — Jobs:** title + summary line, tabs, toolbar, filter drawer, job list.
 
 ## 5. Screens and components
@@ -89,14 +91,17 @@ warning `#fbbf24 / #3a1d05 / #78350f`, error `#f87171 / #3b0d0c / #7f1d1d`, info
 ### 5.2 Resume preview dialog
 Header: title, **template select** (Classic, Modern, Compact, Minimal, Executive, Tech, Elegant), PDF and DOCX buttons
 (**locked until the user ticks** "I have read this resume and checked it is true"), close. Body: match summary,
-"What changed" diff, live resume iframe preview, and a **chat box** ("Customize with chat") for edits in plain language.
+"What changed" diff (open by default), live resume iframe preview, and a **chat box** ("Customize with chat") for edits in plain language.
 
 ### 5.3 Other dialogs
-Paste resume text, add job (link or description), review/edit profile, issues log, AI setup help, settings.
+Paste resume text, add job (link or description), issues log, AI setup help. **Review your resume** is a normal form (contact,
+summary, skills, repeatable jobs / projects / education with Add and Remove); raw JSON sits under "Advanced".
+**More menu:** Jobs folder (local only), Backup, Restore backup (asks first), Fix 2-page PDFs.
+On phones every dialog fills the screen, with the title and Close button in the first row.
 
 ### 5.4 Buttons, inputs, tags
-- Buttons: default (outlined, 8px radius), **primary** (`--ink` fill), `sm`, `ghost`, `icon`. Min height 44px on touch.
-- Inputs/selects: 1px `--line2` border, 8px radius, focus ring `--ring`.
+- Buttons: default (outlined, 8px radius), **primary** (`--ink` fill), `sm`, `ghost`, `icon`. Min height 44px on touch, 24px with a mouse.
+- Inputs/selects: 1px `--line2` border, 8px radius, focus ring `--ring`. 16px text on touch, or iOS zooms the page.
 - Tags/chips: small mono text, pill shape; green (matched/ready), amber (gap/warning), red (failed/senior), neutral.
 
 ## 6. Hard UX rules (do not design against these)
@@ -113,6 +118,7 @@ the 7 resume templates, and the accessibility points in section 2.
 
 ## 8. Reference
 - Current implementation: `static/index.html` (single file: HTML + CSS + vanilla JS, no framework).
+- Layout check from 320 to 1920 px, both themes: `python scripts/e2e_check.py`.
 - Screenshots of the current UI: `docs/img/home.png`, `home-dark.png`, `preview.png`, `mobile.png`.
 - Product rules in depth: `docs/PLAN.md`.
 

@@ -1,9 +1,13 @@
-import sys
+import os, sys, tempfile
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# app.main opens its database on import: point it at a throwaway folder before that happens
+os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="resumeit_tests_")
+os.environ["JOBS_DIR"] = os.path.join(os.environ["DATA_DIR"], "jobs")
 
 from app import db, export, resume  # noqa: E402
 
@@ -18,6 +22,12 @@ def fresh_db(tmp_path, monkeypatch):
     """Every test gets its own empty SQLite file; the real data/ folder is never touched."""
     monkeypatch.setattr(db, "DB", tmp_path / "t.db")
     db.init()
+    yield
+    main = sys.modules.get("app.main")
+    for name in ("pool", "fast_pool") if main else ():  # a build still running would write into the next test's database
+        pool = getattr(main, name)
+        pool.shutdown(wait=True)
+        setattr(main, name, type(pool)(2))
 
 
 @pytest.fixture(autouse=True)

@@ -20,10 +20,12 @@ A local, single-user tool that finds jobs across top boards and generates a **ta
 - **Multi-Board Search**: Search LinkedIn, Indeed, Naukri, Glassdoor, and Google via [JobSpy](https://github.com/speedyapply/JobSpy), or paste a job link/description directly.
 - **Zero-AI Skill Matching**: Every job card instantly displays matched skills, salary, work mode, job type, posting age, and flags (night shift, bond, seniority, clearance) *without consuming any AI quota*.
 - **Tailored Resumes (7 ATS Templates)**: Choose from Classic, Modern, Compact, Minimal, Executive, Tech, or Elegant templates with instant PDF & DOCX export.
-- **Truth Guard**: Algorithmic verification prevents AI hallucinations. Any fabricated skill, title, company, or metric is automatically rejected.
+- **Truth Guard**: Algorithmic verification prevents AI hallucinations. Any fabricated skill, title, company, or metric is automatically rejected, and so is a bigger claim than your resume makes ("contributed" turned into "led", inflated years, tools you never listed).
 - **Strict 1-Page Guarantee**: Headless browser renders and page-counts each PDF, automatically scaling typography and trimming non-essential lines to maintain an exact 1-page fit (or comfortable 2-page fit if selected).
 - **"What Changed" Diff**: Side-by-side diff highlights every reworded bullet, dropped line, and emphasized skill before sending.
 - **Resume Chat Customizer**: Fine-tune your tailored resume in natural language (e.g. *"Emphasize cloud architecture"*, *"Shorten summary"*).
+- **Backup & Restore**: Download everything as one zip and load it back later. Your current data is kept aside before a restore.
+- **Keeps Going When Things Fail**: Busy AI providers are retried, job boards that keep failing are paused for 30 minutes, and every failure is listed under Issues.
 - **Application Tracker**: Manual status management (`Not applied`, `Applied`, `Interview`, `Rejected`, `Offer`) to keep search pipelines clean.
 - **Modern Responsive UI**: Clean light and dark modes, high-contrast accessible design system, and full mobile optimization.
 - **Daily Background Scanner & MCP Server**: Automate daily job sweeps via Task Scheduler and query jobs via Claude Desktop or MCP agents.
@@ -69,7 +71,7 @@ flowchart LR
 | `app/resume.py`, `app/guard.py`, `app/diff.py` | Profile tailoring, truth verification, 1-page fitter, and diff engine |
 | `app/scrape.py`, `app/boards.py`, `app/fetch.py`, `app/details.py`, `app/flags.py` | Job search scrapers, key-less board APIs, URL fetcher, salary & tag parsers |
 | `app/ai.py`, `app/cover.py` | Multi-provider AI adapters, cover letter generator |
-| `app/db.py`, `app/export.py` | SQLite database connection, PDF and DOCX export |
+| `app/config.py`, `app/db.py`, `app/export.py` | Settings and folders, SQLite database, PDF and DOCX export |
 | `app/scan.py`, `app/mcp_server.py` | Scheduled daily background scan, MCP server tool interface |
 | `static/index.html` | Modern, responsive, human-crafted single-page frontend |
 | `scripts/`, `tests/` | Helper scripts (`e2e_check.py`, `install_daily_task.bat`) and pytest test suite |
@@ -117,7 +119,9 @@ Open **`http://127.0.0.1:8000`** in your browser.
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI API key and model (e.g. `gpt-4o`). |
 | `OPENCODE_BIN`, `OPENCODE_MODEL` | OpenCode CLI (`npm i -g opencode-ai`), free community models. |
 | `HOST`, `PORT`, `LOG_LEVEL` | Server bind address (default `127.0.0.1:8000`) and uvicorn log level (`INFO`). |
-| `APP_PASSWORD` | Optional login password when hosting on `0.0.0.0` (any username). |
+| `APP_PASSWORD` | Optional login password when hosting on `0.0.0.0` (any username). Recommended. |
+| `AI_MAX_CALLS_PER_DAY` | Optional daily limit on AI calls. Empty means no limit. |
+| `DATA_DIR`, `JOBS_DIR` | Optional folders for the database and finished resumes. Point them at a mounted disk when hosting. |
 
 ---
 
@@ -148,7 +152,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The 244 tests execute with stubbed AI and mock scrapers to verify guards, scrapers, APIs, exports, and UI contracts (1 optional live OpenAI test skips without `OPENAI_API_KEY`, and `real_pdf` tests use a local Edge/Chrome browser when available).
+The 304 tests execute with stubbed AI and mock scrapers to verify guards, scrapers, APIs, exports, and UI contracts (1 optional live OpenAI test skips without `OPENAI_API_KEY`, and `real_pdf` tests use a local Edge/Chrome browser when available).
 
 ---
 
@@ -161,8 +165,8 @@ Distributed under the [MIT License](LICENSE).
 ## ☁️ Free hosting (Render)
 
 1. Push to GitHub, then on [render.com](https://render.com) choose **New → Blueprint** and pick the repo (`render.yaml` + `Dockerfile` do the rest; Chromium for PDFs is installed in the image).
-2. Optionally set `GEMINI_API_KEY`. **Without `APP_PASSWORD` the site is open: anyone with the link can see your resume and use your AI key.** Set `APP_PASSWORD` to add a login (any username).
-3. Free tier caveats: the service sleeps after idle, and its disk is wiped on restart, so re-upload your resume after a restart and download resumes you want to keep. Fly.io / Railway / any Docker host work the same way.
+2. Optionally set `GEMINI_API_KEY`. **Without `APP_PASSWORD` the site is open: anyone with the link can see your resume and use your AI key.** They can also delete your data. Set `APP_PASSWORD` to add a login (any username); this is strongly recommended. The app shows a warning while the site is open.
+3. Free tier caveats: the service sleeps after idle, and its disk is wiped on restart, so use **More > Backup** before you leave and **Restore** after a restart, or on a paid plan mount a disk and set `DATA_DIR` and `JOBS_DIR` to it. Fly.io / Railway / any Docker host work the same way.
 
 ## 🌍 More job sources
 

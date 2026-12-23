@@ -1,20 +1,34 @@
-import base64, hashlib, secrets, io, json, logging, os, re, sqlite3, subprocess, sys, tempfile, threading, zipfile
-from datetime import datetime
+import asyncio, base64, hashlib, io, json, logging, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, zipfile
 from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import asynccontextmanager, closing
+from datetime import datetime
 from pathlib import Path
-
-from dotenv import load_dotenv
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
-from urllib.parse import urlparse
 from pydantic import BaseModel
 
-from . import ai, cover, db, diff, export, fetch, details, flags, guard, resume, scrape
+from . import ai, config, cover, db, details, diff, export, fetch, flags, guard, resume, scrape
 
 log = logging.getLogger("resumeit")
-app = FastAPI()
+
+
+def _reset_queue():
+    """The build queue lives in memory. After a restart put unfinished jobs back and say so."""
+    n = len(db.q("SELECT id FROM jobs WHERE status IN ('queued','tailoring')"))
+    if n:
+        db.x("UPDATE jobs SET status='new', error=NULL WHERE status IN ('queued','tailoring')")
+        db.issue("interrupted", f"{n} job(s)", "the app was restarted while these were waiting or building; press Build again")
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    _reset_queue()  # only when the web server starts: the daily scan and the MCP server import this module too
+    yield
+
+
+app = FastAPI(lifespan=_lifespan)
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "testserver")
 MAX_UPLOAD = 10 * 1024 * 1024  # a resume is never bigger than this
 
@@ -32,23 +46,25 @@ async def local_only(request, call_next):
         except Exception:
             given = ""
         if not secrets.compare_digest(given.encode(), pw.encode()):
+            if request.headers.get("authorization"):
+                await asyncio.sleep(1)  # shortcut: slows password guessing, add a per-address limit if this ever serves strangers
             return PlainTextResponse("Login required", 401, {"WWW-Authenticate": 'Basic realm="Resumeit"'})
         allowed = (host,)
     else:
-        # Deployed (Docker HOST=0.0.0.0, or Render, which sets RENDER / RENDER_EXTERNAL_HOSTNAME): any host name is fine
-        public = (os.getenv("HOST") or "127.0.0.1") not in ("127.0.0.1", "localhost") or bool(os.getenv("RENDER") or os.getenv("RENDER_EXTERNAL_HOSTNAME"))
-        allowed = (host,) if public else LOCAL_HOSTS
+        allowed = (host,) if config.is_public() else LOCAL_HOSTS  # deployed: any host name is fine
         if host not in allowed:
             return PlainTextResponse("Forbidden host. Run it locally, or deploy it with HOST=0.0.0.0.", 403)
     if request.method not in ("GET", "HEAD", "OPTIONS") and origin and (urlparse(origin).hostname or "") not in allowed:
         return PlainTextResponse("Forbidden origin", 403)
     return await call_next(request)
+
+
 db.init()
 pool = ThreadPoolExecutor(2)       # bulk queue (search / "build all"); shortcut: 2 parallel AI calls
 fast_pool = ThreadPoolExecutor(2)  # single clicks never wait behind a long bulk queue
 _futs = {}                         # job id -> queued bulk future, so the queue can be stopped
+_click_lock = threading.Lock()     # two quick clicks on Build must not start (and pay for) the same job twice
 state = {"scraping": False, "msg": ""}
-db.x("UPDATE jobs SET status='new', error=NULL WHERE status IN ('queued','tailoring')")  # queue does not survive a restart
 
 
 def _pages():
@@ -128,6 +144,8 @@ def _queue(ids):
         if not rows:
             continue
         job = rows[0]
+        if job["status"] in ("queued", "tailoring"):
+            continue  # already on its way
         if resume.relevance(profile, job):
             db.x("UPDATE jobs SET status='queued', error=NULL WHERE id=?", i)
             f = _futs[i] = pool.submit(_tailor, i)
@@ -162,7 +180,7 @@ _score_info()
 
 @app.get("/")
 def index():
-    return FileResponse(Path(__file__).parent.parent / "static" / "index.html")
+    return FileResponse(config.ROOT / "static" / "index.html")
 
 
 @app.get("/api/health")
@@ -173,14 +191,17 @@ def health():
         ok = True
     except Exception:
         ok = False
-    return {"ok": ok, "ai": _ai_name(), "jobs": db.q("SELECT count(*) n FROM jobs")[0]["n"] if ok else None}
+    count = {r["status"]: r["n"] for r in db.q("SELECT status, count(*) n FROM jobs GROUP BY status")} if ok else {}
+    return {"ok": ok, "ai": _ai_name(), "jobs": sum(count.values()) if ok else None, "pdf": bool(resume._browser()),
+            "disk_writable": os.access(db.DB.parent, os.W_OK), "queued": count.get("queued", 0), "building": count.get("tailoring", 0)}
 
 
 @app.get("/api/profile")
 def get_profile():
     p = db.kv_get("profile")
     return {"profile": p, "ai": _ai_name(), "problem": resume.profile_problem(p), "template": db.kv_get("template") or "classic", "pages": _pages(),
-            "years": _years(), "years_set": db.kv_get("my_years") is not None}
+            "years": _years(), "years_set": db.kv_get("my_years") is not None,
+            "public": config.is_public(), "open": config.is_public() and not os.getenv("APP_PASSWORD")}
 
 
 class Years(BaseModel):
@@ -222,6 +243,8 @@ def set_pages(b: Pages):
 
 
 def _open(path):
+    if config.is_public():
+        raise HTTPException(404, "Folders open only when Resumeit runs on your own computer. Use PDF, DOCX or Backup.")
     path.mkdir(parents=True, exist_ok=True)
     if hasattr(os, "startfile"):
         os.startfile(path)  # noqa: S606
@@ -331,7 +354,9 @@ def _run_search(s):
         state["msg"] = f"{len(ids)} new jobs" + (", building resumes..." if s.auto else "")
         if s.auto:
             wait(_queue(ids))
-        state["msg"] = f"Done: {len(ids)} new jobs" + ("" if s.auto else ". Pick the ones you want and press Build.")
+        resting = [x for x in scrape.paused() if x in s.sites]
+        state["msg"] = (f"Done: {len(ids)} new jobs" + ("" if s.auto else ". Pick the ones you want and press Build.")
+                        + (f" Skipped for now because it keeps failing: {', '.join(resting)}." if resting else ""))
     except Exception as e:
         log.exception("search failed")
         state["msg"] = f"Scrape failed: {e}"
@@ -578,11 +603,7 @@ def backup():
         if db.DB.exists():
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:  # unique per call: parallel backups cannot collide
                 tmp = Path(d) / "resumeit.db"
-                src, dst = sqlite3.connect(db.DB), sqlite3.connect(tmp)
-                try:
-                    src.backup(dst)
-                finally:
-                    dst.close(); src.close()
+                db.copy_to(tmp)
                 z.write(tmp, "resumeit.db")
         if export.JOBS_DIR.exists():
             for f in export.JOBS_DIR.rglob("*"):
@@ -590,6 +611,45 @@ def backup():
                     z.write(f, "jobs/" + f.relative_to(export.JOBS_DIR).as_posix())
     return Response(buf.getvalue(), media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="resumeit_backup_{datetime.now():%Y%m%d_%H%M}.zip"'})
+
+
+MAX_RESTORE = 1024 ** 3  # unpacked size
+
+
+def _check_db(path):
+    try:
+        with closing(sqlite3.connect(path)) as c:
+            names = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            fine = c.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and {"kv", "jobs", "issues"} <= names
+    except sqlite3.DatabaseError:
+        fine = False
+    if not fine:
+        raise HTTPException(422, "The database in this backup is damaged. Nothing was changed.")
+
+
+@app.post("/api/restore")
+def restore(f: UploadFile):
+    """Load a zip made by Backup. Everything is checked first, and the current database is kept as data/before_restore_*.db."""
+    if state["scraping"] or db.q("SELECT 1 FROM jobs WHERE status IN ('queued','tailoring') LIMIT 1"):
+        raise HTTPException(409, "Wait for the running search or builds to finish (or stop the queue), then restore")
+    try:
+        with zipfile.ZipFile(f.file) as z, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            if "resumeit.db" not in z.namelist():
+                raise HTTPException(422, "This is not a Resumeit backup (no resumeit.db inside). Nothing was changed.")
+            if sum(i.file_size for i in z.infolist()) > MAX_RESTORE:
+                raise HTTPException(413, "This backup is too large to restore here")
+            z.extractall(d)  # zipfile strips '..' and drive letters, so nothing lands outside d
+            new = Path(d) / "resumeit.db"
+            _check_db(new)
+            kept = db.DB.parent / f"before_restore_{datetime.now():%Y%m%d_%H%M%S}.db"
+            db.copy_to(kept)
+            if (Path(d) / "jobs").is_dir():
+                shutil.copytree(Path(d) / "jobs", export.JOBS_DIR, dirs_exist_ok=True)
+            db.replace_from(new)
+    except zipfile.BadZipFile:
+        raise HTTPException(422, "This file is not a zip backup. Nothing was changed.")
+    db.x("UPDATE jobs SET status='new', error=NULL WHERE status IN ('queued','tailoring')")  # the backup may be from mid-build
+    return {"jobs": db.q("SELECT count(*) n FROM jobs")[0]["n"], "previous": kept.name}
 
 
 @app.get("/api/jobs/{jid}")
@@ -603,12 +663,14 @@ def job(jid: int):
 @app.post("/api/jobs/{jid}/tailor")
 def retailor(jid: int):
     _need_profile()
-    job(jid)
-    f = _futs.pop(jid, None)
-    if f:
-        f.cancel()  # was waiting in the bulk queue: this click wins
-    db.x("UPDATE jobs SET status='queued', error=NULL WHERE id=?", jid)  # at once, so the page never sees the old state and misses the finish
-    fast_pool.submit(_tailor, jid)
+    with _click_lock:
+        status = job(jid)["status"]
+        f = _futs.pop(jid, None)
+        waiting = bool(f and f.cancel())  # was in the bulk queue: this click wins
+        if status == "tailoring" or (status == "queued" and not waiting):
+            return {"ok": True}  # this job is already being built
+        db.x("UPDATE jobs SET status='queued', error=NULL WHERE id=?", jid)  # at once, so the page never sees the old state and misses the finish
+        fast_pool.submit(_tailor, jid)
     return {"ok": True}
 
 

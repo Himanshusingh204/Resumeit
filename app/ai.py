@@ -1,6 +1,10 @@
 """One function: complete(system, user) -> text, over Claude Code CLI, Anthropic API, OpenAI API, Google Gemini API or the OpenCode CLI."""
-import json, os, re, shutil, subprocess, tempfile
+import json, os, re, shutil, subprocess, tempfile, threading, time
+from datetime import date
+
 import httpx
+
+from . import db
 
 
 def _claude_bin():
@@ -115,17 +119,66 @@ def provider():
                        "(Claude Code, OpenCode, ANTHROPIC_API_KEY and OPENAI_API_KEY also work.)")
 
 
+_cap_lock = threading.Lock()
+
+
+def _count_call():
+    """Optional daily cap (AI_MAX_CALLS_PER_DAY), so a long queue cannot eat a paid quota."""
+    cap = os.getenv("AI_MAX_CALLS_PER_DAY") or "0"
+    if not cap.isdigit() or not int(cap):
+        return
+    with _cap_lock:
+        used = db.kv_get("ai_usage") or {}
+        n = used.get("calls", 0) if used.get("day") == date.today().isoformat() else 0
+        if n >= int(cap):
+            raise RuntimeError(f"Daily limit of {cap} AI calls reached (AI_MAX_CALLS_PER_DAY in .env). Try again tomorrow or raise it.")
+        db.kv_set("ai_usage", {"day": date.today().isoformat(), "calls": n + 1})
+
+
+BUSY = (429, 500, 502, 503, 504, 529)
+RETRY_WAITS = (2, 6)  # seconds
+
+
+def _with_retry(call):
+    """Try again when the provider is busy or the connection drops. A bad key or a read timeout (already minutes long) is not retried."""
+    for wait in (*RETRY_WAITS, None):
+        try:
+            return call()
+        except httpx.HTTPStatusError as e:
+            if wait is None or e.response.status_code not in BUSY:
+                raise
+            asked = e.response.headers.get("retry-after", "")
+            time.sleep(min(int(asked), 30) if asked.isdigit() else wait)
+        except httpx.TransportError as e:
+            if wait is None or isinstance(e, httpx.ReadTimeout):
+                raise
+            time.sleep(wait)
+
+
+def _explain(name, e):
+    """What went wrong, in words the user can act on."""
+    code = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else None
+    if code in (401, 403):
+        return f"{name} refused the API key ({code}). Check it in .env and restart."
+    if code == 429:
+        return f"{name} rate limit or free quota reached (429). Wait a few minutes, or try again tomorrow."
+    if code in BUSY or isinstance(e, httpx.TransportError):
+        return f"{name} is not answering right now ({code or type(e).__name__}). Try again in a few minutes."
+    return f"{name} request failed: {type(e).__name__} {str(e)[:200]}"
+
+
 def complete(system, user):
     name = provider()
     fn = {"claude_cli": _cli, "anthropic": _anthropic, "openai": _openai, "gemini": _gemini, "opencode": _opencode}.get(name)
     if not fn:
         raise RuntimeError(f"Unknown AI_PROVIDER '{name}': use claude_cli, anthropic, openai, gemini, opencode or auto")
+    _count_call()
     try:
-        return fn(system, user)
+        return _with_retry(lambda: fn(system, user))
     except KeyError as e:  # os.environ[...] of a missing key
         raise RuntimeError(f"{name}: missing setting {e} in .env") from None
     except httpx.HTTPError as e:
-        raise RuntimeError(f"{name} request failed: {type(e).__name__} {str(e)[:200]}") from None
+        raise RuntimeError(_explain(name, e)) from None
 
 
 def complete_json(system, user):

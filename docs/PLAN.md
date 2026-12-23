@@ -55,7 +55,11 @@ Tailored resume me **sirf wahi facts** aayenge jo tumhare base resume (profile) 
 | `CLAUDE_MODEL`, AI-call estimate (G) | chal raha hai |
 | `run.bat` guard, backup, docs, OpenAI live test (skips without key) (H) | chal raha hai (OpenAI live test key milne par) |
 | MCP server `python -m app.mcp_server` (no apply / no tracker tool) | chal raha hai |
-| Automatic tests (100+) | pass |
+| Truth guard v2: "contributed" ko "led" banana, badha hua scope, zyada saal, bina bataya tool, sab reject | chal raha hai |
+| AI busy ho to retry, saaf error message, optional roz ki limit (`AI_MAX_CALLS_PER_DAY`) | chal raha hai |
+| Backup + Restore (purana data `before_restore_*.db` me bacha rehta hai) | chal raha hai |
+| Baar-baar fail hone wala board 30 minute ke liye pause | chal raha hai |
+| Automatic tests (300+) | pass |
 
 ### Jo data me dikha (is plan ki wajah)
 - 76 PDFs me se **36 do page ki** hain (lagbhag aadhi). Rule 1.3 isliye pehle.
@@ -142,9 +146,9 @@ Order: **A, B, C** ek saath (sabse zaroori), phir D, E, phir F, G, H.
 
 - **Scraping fragile hai.** LinkedIn/Naukri/Glassdoor jaldi block karte hain. `no_results` normal hai. Proxy abhi nahi lagayi.
 - **AI quota.** Har resume ek AI call. 100+ jobs ek saath mat banao. Pehle fit dekh ke chuno.
-- **Truth guard perfect nahi.** Wo ye pakadta hai ki *nayi cheez* aayi. Kisi purani cheez ko galat tareeke se *ghuma dena* (jaise "contributed" ko "led") code nahi pakad sakta. Isliye D (Kya badla view) aur bhejne se pehle padhna zaroori hai.
+- **Truth guard perfect nahi.** Wo ye pakadta hai ki *nayi cheez* aayi. "Contributed" ko "led" banana ab pakda jata hai, par code sirf shabd dekhta hai, matlab nahi: hoshiyari se ghumayi hui baat nikal sakti hai. Isliye D (Kya badla view) aur bhejne se pehle padhna zaroori hai.
 - **Google Fonts** page khulte waqt internet se load hote hain. Offline me system font dikhega.
-- **App localhost pe hi chalta hai** (127.0.0.1), bahar se koi nahi khol sakta.
+- **App default me localhost pe chalta hai** (127.0.0.1). Host karo (Render) to `APP_PASSWORD` zaroor lagao, warna link wala koi bhi resume dekh sakta hai.
 
 ---
 

@@ -71,7 +71,7 @@ footer{padding:48px 0 96px;color:var(--mut);font-size:13px;border-top:1px solid 
 .venv\Scripts\pip install -r requirements.txt
 copy .env.example .env      # choose your AI provider
 run.bat                     # opens http://127.0.0.1:8000</code></pre>
-<ol><li>Upload your base resume and check the parsed profile (editable JSON).</li><li>Leave search terms empty to use resume keywords, or click <b>Suggest from resume</b> and edit them.</li><li>Press <b>Scrape + build resumes</b>. Jobs and resumes appear live in the list.</li></ol></section>
+<ol><li>Upload your base resume and check what was read. <b>Review / edit</b> opens it as a form.</li><li>Leave search terms empty to use resume keywords, or click <b>Suggest from resume</b> and edit them.</li><li>Press <b>Find jobs</b>, then <b>Build</b> on the jobs you want.</li></ol></section>
 
 <section id="folder"><h2>Jobs folder</h2><p>Every finished resume is also saved on disk, so you can open it and apply without the app.</p>
 <pre><code>jobs/2026-11-15/Kavaliro_Full-Stack-Engineer_48/
@@ -82,16 +82,18 @@ run.bat                     # opens http://127.0.0.1:8000</code></pre>
   resume.html    same resume as a web page</code></pre>
 <p>The <b>Jobs folder</b> button opens it. A job link can also be pasted: the description is read from the page, then the resume is built. Jobs that share no skill with your resume are marked <b>Low match</b> and cost no AI call until you press <b>Build anyway</b>.</p></section>
 
-<section id="ai"><h2>AI providers</h2><p>One function, four backends. <code>AI_PROVIDER=auto</code> picks the first available.</p>
+<section id="ai"><h2>AI providers</h2><p>One function, five backends. <code>AI_PROVIDER=auto</code> picks the first available.</p>
 <table><tr><th>Provider</th><th>Needs</th><th>Notes</th></tr>
 <tr><td><span class="tag">claude_cli</span></td><td><code>CLAUDE_BIN</code> or <code>claude</code> on PATH</td><td>Uses your logged-in Claude Code. No key. Tested.</td></tr>
 <tr><td><span class="tag">anthropic</span></td><td><code>ANTHROPIC_API_KEY</code></td><td>Model via <code>ANTHROPIC_MODEL</code>.</td></tr>
 <tr><td><span class="tag">gemini</span></td><td><code>GEMINI_API_KEY</code></td><td>Model via <code>GEMINI_MODEL</code> (default gemini-3.1-flash-lite, falls back to other free models). Tested live with a free key.</td></tr>
-<tr><td><span class="tag">openai</span></td><td><code>OPENAI_API_KEY</code></td><td>Model via <code>OPENAI_MODEL</code>. Selection logic tested, live call not.</td></tr></table></section>
+<tr><td><span class="tag">openai</span></td><td><code>OPENAI_API_KEY</code></td><td>Model via <code>OPENAI_MODEL</code>. Selection logic tested, live call not.</td></tr>
+<tr><td><span class="tag">opencode</span></td><td>OpenCode CLI</td><td><code>npm i -g opencode-ai</code>. Free community models, no key.</td></tr></table>
+<p>A busy provider (429, 5xx, dropped connection) is tried up to three times. A wrong key is not retried. Set <code>AI_MAX_CALLS_PER_DAY</code> to cap daily use.</p></section>
 
 <section id="guards"><h2>Guards &amp; tracker</h2><p>Rules from the plan, enforced in code and covered by tests.</p>
 <table><tr><th>What</th><th>How it works</th></tr>
-<tr><td>Truth guard</td><td>After the AI answers, every skill, company, title, date, degree, certification, project and every number must already exist in your profile. Otherwise the job is <code>error</code> with the reason, and nothing is saved. It cannot catch a fact turned around (&quot;contributed&quot; to &quot;led&quot;), so use <b>What changed</b> in the preview.</td></tr>
+<tr><td>Truth guard</td><td>After the AI answers, every skill, company, title, date, degree, certification, project and every number must already exist in your profile. Otherwise the job is <code>error</code> with the reason, and nothing is saved. Exaggeration is rejected too: &quot;contributed&quot; turned into &quot;led&quot;, a wider scope, more years than your resume shows, or a tool you never listed. It compares words, not meaning, so still read <b>What changed</b> in the preview.</td></tr>
 <tr><td>One page</td><td>The AI is told to stay short. The PDF is then page-counted: type shrinks (never below 9&nbsp;pt), then the least relevant project, bullet or skill is dropped (never added). If it still does not fit, the job shows <b>Manual trim needed</b> and an Issues entry. DOCX page count cannot be checked. <b>Fix 2-page PDFs</b> re-fits old resumes with no AI call.</td></tr>
 <tr><td>Applied tracker</td><td>Per-job dropdown: Applied, Interview, Rejected, Offer. Set only by you; the app, the daily scan and the MCP server never change it. Applied/Rejected leave the default list and appear under the <b>Applied</b> tab.</td></tr>
 <tr><td>Level and location flags</td><td>Read from the job text without AI: <code>5+ yrs</code>, <code>clearance</code>, <code>no sponsorship</code>. <b>hide above my level</b> hides jobs needing more years than your resume shows. Only a hint; nothing is deleted.</td></tr>
@@ -99,7 +101,7 @@ run.bat                     # opens http://127.0.0.1:8000</code></pre>
 <tr><td>What changed</td><td>Preview button: removed skills/bullets, reworded bullets (with the original) and dropped projects against your base resume.</td></tr>
 <tr><td>Cover letter</td><td>Optional button per job, one AI call, same truth rule (numbers must be in your profile). Saved as <code>cover_letter.md</code> in the job folder.</td></tr>
 <tr><td>Model</td><td><code>CLAUDE_MODEL</code> (Claude Code), <code>ANTHROPIC_MODEL</code>, <code>OPENAI_MODEL</code> in <code>.env</code>. <b>Build matching</b> asks with the exact AI-call count first.</td></tr>
-<tr><td>Backup</td><td><b>Backup</b> button downloads a zip of the database and <code>jobs/</code>.</td></tr></table></section>
+<tr><td>Backup</td><td><b>Backup</b> downloads a zip of the database and <code>jobs/</code>. <b>Restore</b> loads it back: the zip is checked first, and your current database is kept as <code>data/before_restore_*.db</code>.</td></tr></table></section>
 
 <section id="scan"><h2>Daily scan</h2><p>Finds new jobs and prepares resumes. It never applies, submits or messages anyone.</p>
 <pre><code>PUT /api/saved-search   {"terms":["python developer"],"location":"Pune","max_resumes":5,"hide_senior":true}
@@ -119,19 +121,21 @@ scripts\install_daily_task.bat      # Windows Task Scheduler, 09:00 daily
 <section id="failures"><h2>Failure handling</h2><p>The rule: skip it, keep going, and write down what was skipped.</p>
 <table><tr><th>Issue kind</th><th>When</th><th>Effect</th></tr>
 <tr><td><code>scrape_failed</code></td><td>A board raised (429, captcha, network)</td><td>That term × board skipped; others continue</td></tr>
+<tr><td><code>board_paused</code></td><td>A board raised 3 times in a row</td><td>Skipped for 30 minutes, then tried again</td></tr>
+<tr><td><code>interrupted</code></td><td>The app was restarted during builds</td><td>Those jobs go back to Not built; press Build again</td></tr>
 <tr><td><code>no_results</code></td><td>A board returned nothing</td><td>Logged so you can tell blocked from empty</td></tr>
 <tr><td><code>incomplete_jobs</code></td><td>Job missing URL or description</td><td>Job not stored; count logged</td></tr>
 <tr><td><code>keywords_failed</code></td><td>AI could not extract terms</td><td>Run stops with a message; type terms manually</td></tr>
-<tr><td><code>tailor_failed</code></td><td>AI error, incomplete resume, or the truth guard found an invented fact</td><td>Job marked <code>error</code>; <b>redo</b> button retries</td></tr></table>
-<p>Issues are visible in the UI (<b>Skipped / incomplete</b>) and appended to <code>data/issues.log</code> as tab-separated lines.</p></section>
+<tr><td><code>tailor_failed</code></td><td>AI error, incomplete resume, or the truth guard found an invented fact</td><td>Job marked <code>error</code>; <b>Build</b> tries again</td></tr></table>
+<p>Issues are visible in the UI (<b>Issues</b>) and appended to <code>data/issues.log</code> as tab-separated lines.</p></section>
 
-<section id="api"><h2>API</h2><p>Local only, bound to 127.0.0.1.</p>
+<section id="api"><h2>API</h2><p>Bound to 127.0.0.1 unless you host it. With <code>APP_PASSWORD</code> set, every request needs the login.</p>
 <table><tr><th>Method</th><th>Path</th><th>Purpose</th></tr>
 <tr><td>POST</td><td><code>/api/folder</code> · <code>/api/jobs/{id}/folder</code> · <code>/api/template</code></td><td>Open jobs folder / one job folder / choose template</td></tr>
 <tr><td>GET/PUT/DELETE</td><td><code>/api/profile</code></td><td>Read / save the structured profile</td></tr>
 <tr><td>POST</td><td><code>/api/profile/upload</code></td><td>Upload and parse a resume file</td></tr>
 <tr><td>GET</td><td><code>/api/terms</code></td><td>Suggest search terms from the profile</td></tr>
-<tr><td>POST</td><td><code>/api/search</code></td><td>Start scrape + tailor; empty <code>terms</code> = auto</td></tr>
+<tr><td>POST</td><td><code>/api/search</code></td><td>Find jobs; empty <code>terms</code> = from the resume. Builds resumes only with <code>auto: true</code></td></tr>
 <tr><td>GET</td><td><code>/api/status</code></td><td>Progress message of the running search</td></tr>
 <tr><td>GET/POST</td><td><code>/api/jobs</code></td><td>List jobs / add one by pasted JD</td></tr>
 <tr><td>POST/DELETE</td><td><code>/api/jobs/{id}/tailor</code> · <code>/api/jobs/{id}</code></td><td>Rebuild resume / delete job</td></tr>
@@ -143,9 +147,11 @@ scripts\install_daily_task.bat      # Windows Task Scheduler, 09:00 daily
 <tr><td>GET</td><td><code>/api/jobs/{id}/diff</code></td><td>What changed vs your base resume</td></tr>
 <tr><td>POST</td><td><code>/api/jobs/{id}/cover-letter</code> · <code>/api/jobs/refit</code> · <code>/api/estimate</code></td><td>Optional cover letter / re-fit built resumes to 1 page / AI calls a build would use</td></tr>
 <tr><td>GET/PUT</td><td><code>/api/saved-search</code></td><td>Settings for the daily scan</td></tr>
-<tr><td>GET</td><td><code>/api/backup</code></td><td>Zip of database and jobs folder</td></tr></table></section>
+<tr><td>GET</td><td><code>/api/backup</code></td><td>Zip of database and jobs folder</td></tr>
+<tr><td>POST</td><td><code>/api/restore</code></td><td>Load a backup zip (409 while a search or build runs)</td></tr>
+<tr><td>GET</td><td><code>/api/health</code></td><td>Database, AI, PDF browser, disk and queue at a glance</td></tr></table></section>
 
-<section id="data"><h2>Data model</h2><p>SQLite at <code>data/resumeit.db</code>. Back it up by copying the file.</p>
+<section id="data"><h2>Data model</h2><p>SQLite at <code>data/resumeit.db</code>. Use Backup, or set <code>DATA_DIR</code> and <code>JOBS_DIR</code> to keep it elsewhere.</p>
 <table><tr><th>Table</th><th>Columns</th></tr>
 <tr><td><code>kv</code></td><td>k, v: holds the <code>profile</code> JSON</td></tr>
 <tr><td><code>jobs</code></td><td>id, url (unique), site, title, company, location, posted, description, status (<code>new|queued|tailoring|done|error|skipped</code>), error, resume (JSON), match (JSON), fit, req (level/location flags), flag (manual trim), track + tracked_at (your tracker), cover, created</td></tr>
@@ -154,19 +160,22 @@ scripts\install_daily_task.bat      # Windows Task Scheduler, 09:00 daily
   experience[{company,title,start,end,bullets[]}],
   projects[{name,tech,bullets[]}], education[{school,degree,year}], certifications[] }</code></pre></section>
 
-<section id="tests"><h2>Tests</h2><p>Over 100 tests, no network, no AI, no scraping. One test makes a real PDF with Edge/Chrome and checks it is exactly one page. Each test uses its own empty SQLite file.</p>
+<section id="tests"><h2>Tests</h2><p>Over 300 tests, no network, no AI, no scraping. A few make real PDFs with Edge/Chrome and count the pages. Each test uses its own empty SQLite file.</p>
 <pre><code>.venv\Scripts\python -m pytest -q</code></pre>
 <table><tr><th>File</th><th>Covers</th></tr>
 <tr><td><code>test_scrape.py</code></td><td>Storing, URL dedupe, one board failing, empty boards, jobs without JD, Naukri rules, log file</td></tr>
 <tr><td><code>test_resume.py</code></td><td>Validation, keyword dedupe/cap, HTML escaping, DOCX/PDF output, file text extraction, tailor input</td></tr>
 <tr><td><code>test_ai.py</code></td><td>JSON extraction from messy replies, provider auto-selection order, missing config error</td></tr>
-<tr><td><code>test_api.py</code></td><td>Full search flow, manual vs auto terms, keyword failure, one tailor failing, incomplete resume rejected, downloads, concurrency guard</td></tr><tr><td><code>test_plan.py</code></td><td>Truth guard, one-page fit, tracker (and that nothing sets it automatically), level flags, what-changed, daily scan limits, cover letter, backup, MCP tools</td></tr></table></section>
+<tr><td><code>test_api.py</code></td><td>Full search flow, manual vs auto terms, keyword failure, one tailor failing, incomplete resume rejected, downloads, concurrency guard</td></tr><tr><td><code>test_plan.py</code></td><td>Truth guard, one-page fit, tracker (and that nothing sets it automatically), level flags, what-changed, daily scan limits, cover letter, backup, MCP tools</td></tr>
+<tr><td><code>test_guard.py</code></td><td>Exaggerated claims that must be rejected, honest rewording that must pass</td></tr>
+<tr><td><code>test_reliability.py</code></td><td>Busy AI, blocked boards, double clicks, restarts, bad backups, hosted mode, no secrets in responses</td></tr>
+<tr><td><code>test_flags_accuracy.py</code></td><td>Years, citizenship, clearance and sponsorship on 31 labelled job texts</td></tr></table></section>
 
 <section id="limits"><h2>Limits &amp; risks</h2>
 <div class="callout"><b>Scraping is fragile</b>LinkedIn and Naukri block quickly. Expect <code>no_results</code> or <code>scrape_failed</code> entries; proxies are not wired in.</div>
-<div class="callout"><b>Read before you send</b>The truth guard catches new facts, not a fact bent out of shape. Use <b>What changed</b> and read each resume.</div>
+<div class="callout"><b>Read before you send</b>The truth guard compares words, not meaning, so a carefully bent fact can pass. Use <b>What changed</b> and read each resume.</div>
 <div class="callout"><b>Cost and speed</b>One AI call per job, two in parallel. Large searches use proportionally more of your Claude / API quota.</div>
-<div class="callout"><b>Not covered</b>Authentication (local only by design), a live OpenAI call (the test runs only when <code>OPENAI_API_KEY</code> is set), and browser-level UI tests.</div></section>
+<div class="callout"><b>Not covered</b>Separate user accounts (one shared password at most) and a live OpenAI call (the test runs only when <code>OPENAI_API_KEY</code> is set). Clicking through the UI is checked by <code>scripts/e2e_check.py</code>, not by pytest.</div></section>
 <footer>Resumeit · built on the JobSpy approach from Linkit, reduced to a single-user local tool.</footer>
 </main></div><script>
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});

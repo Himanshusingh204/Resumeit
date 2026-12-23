@@ -29,13 +29,14 @@ Stack: Python 3.12+, FastAPI, SQLite (`data/resumeit.db`), JobSpy, headless Chro
 |---|---|
 | `app/main.py` | FastAPI app: all `/api/*` routes, build queue (`_tailor`, `_queue`), jobs list + filters (`/api/jobs`), auth middleware |
 | `app/resume.py` | Resume parsing (PDF/DOCX/TXT -> profile JSON), keyword extraction, `relevance()` skill matching, tailoring prompts, 7 HTML templates, PDF/DOCX render, one-page fit |
-| `app/ai.py` | AI provider switch: Gemini, Claude CLI, Anthropic, OpenAI, OpenCode (`AI_PROVIDER` in `.env`) |
-| `app/guard.py` | Truth guard: rejects any skill/title/company/number not in the profile |
-| `app/scrape.py` | JobSpy wrapper, one (term, site) at a time; stores jobs; dedupes by URL and title+company |
+| `app/ai.py` | AI provider switch: Gemini, Claude CLI, Anthropic, OpenAI, OpenCode (`AI_PROVIDER` in `.env`); retries busy answers, readable errors, optional `AI_MAX_CALLS_PER_DAY` |
+| `app/config.py` | Loads `.env`, folders (`DATA_DIR`, `JOBS_DIR`), `is_public()`. Import settings from here |
+| `app/guard.py` | Truth guard: rejects any skill/title/company/number not in the profile, and exaggeration (see below) |
+| `app/scrape.py` | JobSpy wrapper, one (term, site) at a time; stores jobs; dedupes by URL and title+company; a board with 3 errors in a row is paused for 30 minutes (`kv.site_health`) |
 | `app/boards.py` | Free key-less job APIs (remotive, arbeitnow, remoteok, jobicy) |
 | `app/flags.py` | Free text reading: years required, US-only, clearance, sponsorship; **`my_years()` + `is_senior()`** |
 | `app/details.py` | Free facts: salary, work mode, job type, warning tags, region (India/abroad), `location_ok`, age |
-| `app/fetch.py` | Read a job posting from a URL |
+| `app/fetch.py` | Read a job posting from a URL; on a public server it refuses private network addresses |
 | `app/export.py` | Writes `jobs/<date>/<company_title>/resume.pdf/.docx/.html` |
 | `app/diff.py`, `app/cover.py` | "What changed" diff; optional cover letter |
 | `app/scan.py` | Daily scan (Task Scheduler), respects `max_resumes` cap and `data/STOP` file |
@@ -62,6 +63,20 @@ fill `fit` (skills matched), `req` (years etc.), `info` (salary/mode/type/tags) 
 - "Best match" sort = built score, else matched-skill count x 8; senior jobs are pushed down, India/remote and fresh jobs get a small boost.
 - `Build N matching` only counts and builds jobs that are not senior and pass the location rule.
 
+## Truth guard (`app/guard.py`)
+Plain code, no AI. Besides new skills, employers, titles, dates, degrees and numbers it rejects: a leadership verb when the source role
+mentions no leadership; "contributed/assisted/helped" being dropped; company-wide/global/millions that the role does not say; a bullet that shares almost
+no words with its role; more years than the resume shows; a named tool (Python, SAP, AWS...) that is nowhere in the profile.
+What the user types in the chat counts as their own fact. It compares words, not meaning, so "What changed" must stay easy to reach.
+Any rule change needs a row in both lists of `tests/test_guard.py` (must reject / must accept).
+
+## Queue, restart, restore
+- The build queue is in memory. `_reset_queue()` runs only when the web server starts (never on import: `scan` and `mcp_server` import `main`)
+  and writes an `interrupted` issue. A job that is already queued or building is not started twice.
+- `POST /api/restore` checks the zip and the database first, keeps the current one as `data/before_restore_*.db`, and answers 409 while anything is running.
+- `/api/health`: `ok, ai, jobs, pdf (browser found), disk_writable, queued, building`. `/api/profile` also returns `public` and `open` (public without a password) for the UI warning.
+- Every PDF starts a browser, which is slow to shut down on Windows: keep the number of renders low (`_least_trim` searches instead of cutting one by one).
+
 ## Front end notes (`static/index.html`)
 - State: `jobs` (from `/api/jobs`, polled by `tick()`), filters read straight from DOM controls in `okFilters()`; `draw()` re-renders (row cache by job id).
 - Filter ids: `fsal fhas fmode ftype fage hsr myyrs fres fskill fwarn`; `resetFilters()` clears all.
@@ -71,6 +86,7 @@ fill `fit` (skills matched), `req` (years etc.), `info` (salary/mode/type/tags) 
 ## Conventions
 - **Never add Claude/AI as a co-author or contributor**: no `Co-Authored-By:` trailers, no "Generated with" lines in commits, PRs or files. Commits are authored by the repo owner only.
 - Small, plain Python; no new dependencies without a reason. Comments say *why*.
+- Tests set `DATA_DIR` to a temp folder before importing the app (`tests/conftest.py`).
 - Add/adjust a test in `tests/` for any behavior change; tests never touch real `data/` or `jobs/`.
 - Do not log or send the user's resume to anything except the chosen AI provider.
 - Windows is the primary platform (PowerShell/Git Bash); keep paths cross-platform (`pathlib`).

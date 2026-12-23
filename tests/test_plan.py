@@ -1,5 +1,6 @@
 """Tests for PLAN.md items A-H and the MCP server."""
 import asyncio, copy, io, json, zipfile
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -321,7 +322,7 @@ def test_backup_zip_has_db_and_jobs(profile, job_row):
 
 
 def test_run_bat_does_not_start_a_second_server():
-    bat = (export.Path(__file__).resolve().parent.parent / "run.bat").read_text()
+    bat = (Path(__file__).resolve().parent.parent / "run.bat").read_text()
     assert "PORT" in bat and "LISTENING" in bat and bat.index("LISTENING") < bat.index("-m app")
 
 
@@ -382,7 +383,7 @@ def test_seven_templates_each_render_and_are_selectable():
     assert len(styles) == 7
     for t in resume.TEMPLATES:
         assert client.post("/api/template", json={"t": t}).status_code == 200
-    html = open(export.Path(__file__).resolve().parent.parent / "static" / "index.html", encoding="utf-8").read()
+    html = open(Path(__file__).resolve().parent.parent / "static" / "index.html", encoding="utf-8").read()
     assert all(f'value="{t}"' in html for t in resume.TEMPLATES)
 
 

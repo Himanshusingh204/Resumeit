@@ -1,14 +1,15 @@
 from contextlib import closing
 import json, logging, sqlite3, threading
-from pathlib import Path
 
-DB = Path(__file__).resolve().parent.parent / "data" / "resumeit.db"
+from . import config
+
+DB = config.DATA_DIR / "resumeit.db"
 _lock = threading.Lock()
 log = logging.getLogger("resumeit")
 
 
 def init():
-    DB.parent.mkdir(exist_ok=True)
+    DB.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(DB) as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
@@ -37,6 +38,19 @@ def q(sql, *a):
 
 def x(sql, *a):
     return _run(sql, a)[0].lastrowid
+
+
+def copy_to(path):
+    """Consistent copy of the live database, safe while it is in use."""
+    with _lock, closing(sqlite3.connect(DB, timeout=30)) as src, closing(sqlite3.connect(path)) as dst:
+        src.backup(dst)
+
+
+def replace_from(path):
+    """Overwrite the live database with the one at `path`. SQLite does it in one transaction, so a crash keeps the old data."""
+    with _lock, closing(sqlite3.connect(path)) as src, closing(sqlite3.connect(DB, timeout=30)) as dst:
+        src.backup(dst)
+    init()  # the copy may come from an older version with fewer columns
 
 
 def kv_get(k):

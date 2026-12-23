@@ -1,11 +1,10 @@
 """Writes every finished resume to disk: jobs/<date>/<company>_<title>_<id>/{jd.md, match.txt, resume.docx, resume.html, resume.pdf}."""
-import re
+import os, re
 from datetime import date
-from pathlib import Path
 
-from . import resume
+from . import config, resume
 
-JOBS_DIR = Path(__file__).resolve().parent.parent / "jobs"
+JOBS_DIR = config.JOBS_DIR
 
 
 def _slug(s):
@@ -15,6 +14,13 @@ def _slug(s):
 def folder(job):
     day = (job.get("created") or date.today().isoformat())[:10]
     return JOBS_DIR / day / f"{_slug(job.get('company'))}_{_slug(job.get('title'))}_{job['id']}"
+
+
+def _write(path, data):
+    """Write to a temp file, then swap it in: a crash half way never leaves a broken resume behind."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
 
 
 def save(job, r, match, template="classic"):
@@ -37,10 +43,10 @@ def save_fit(job, r, match, template="classic", pages="one"):
         r, pdf, _, flag = resume.fit_one_page(r, template, pages)
     except Exception as e:
         err = e
-    (d / "resume.html").write_text(resume.render_html(r, template), encoding="utf-8")
-    (d / "resume.docx").write_bytes(resume.render_docx(r))
+    _write(d / "resume.html", resume.render_html(r, template).encode("utf-8"))
+    _write(d / "resume.docx", resume.render_docx(r))
     if pdf:
-        (d / "resume.pdf").write_bytes(pdf)
+        _write(d / "resume.pdf", pdf)
     if err:
         raise err
     return d, r, flag

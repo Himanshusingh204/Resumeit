@@ -1,8 +1,10 @@
 """Read a job posting from its link. Prefers the page's schema.org JobPosting data, else visible text."""
-import html, json, re
+import html, ipaddress, json, re, socket
 from html.parser import HTMLParser
 
 import httpx
+
+from . import config
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
@@ -46,13 +48,36 @@ def _jobposting(page):
     return None
 
 
+def _refuse_private(url):
+    """On a public server a visitor must not use us to read the host's own network (cloud metadata, localhost...)."""
+    u = httpx.URL(url)
+    try:
+        found = {info[4][0].split("%")[0] for info in socket.getaddrinfo(u.host, u.port or 443)}
+    except (OSError, UnicodeError):
+        raise ValueError("Could not open the link (unknown site)")
+    if u.scheme not in ("http", "https") or not all(ipaddress.ip_address(ip).is_global for ip in found):
+        raise ValueError("That link does not point to a public web page")
+
+
+def _get(url):
+    if not config.is_public():
+        return httpx.get(url, headers=UA, follow_redirects=True, timeout=20)
+    for _ in range(6):  # follow redirects by hand, so every hop is checked
+        _refuse_private(url)  # shortcut: DNS could change between check and request, pin the IP if this ever serves strangers
+        r = httpx.get(url, headers=UA, follow_redirects=False, timeout=20)
+        if not r.is_redirect:
+            return r
+        url = str(r.next_request.url)
+    raise ValueError("Could not open the link (too many redirects)")
+
+
 def job_from_url(url):
     """-> (title, company, description). Raises ValueError with a user-facing reason."""
     try:
-        r = httpx.get(url, headers=UA, follow_redirects=True, timeout=20)
+        r = _get(url)
         r.raise_for_status()  # an error page is not a job posting
         page = r.text
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, httpx.InvalidURL) as e:
         raise ValueError(f"Could not open the link ({type(e).__name__})")
     title, company, desc = _jobposting(page) or (None, None, None)
     if not desc:

@@ -1,6 +1,9 @@
 """Parse base resume -> profile JSON; tailor profile to a JD; render HTML / PDF / DOCX."""
-import copy, html, io, json, re, shutil, subprocess, tempfile, time
+import atexit, base64, copy, html, io, json, os, re, shutil, signal, subprocess, tempfile, threading, time
 from pathlib import Path
+
+from websockets.sync.client import connect
+
 from . import ai
 
 SCHEMA = """{"name":"","email":"","phone":"","location":"","links":["url"],"summary":"",
@@ -239,6 +242,8 @@ RULES = ("You tailor a candidate's resume to one job description. HARD RULES: us
          "matching strengths), bullets that start with a strong action verb and say what was done, how, and the result "
          "(only results already in the profile), mirror the JD's exact keywords where the candidate truly has them, "
          "no filler or buzzwords, consistent tense, one idea per bullet. "
+         "Never make the candidate's part bigger than the profile says: 'assisted' or 'contributed' stays that way, and do not write "
+         "led, managed or owned, or company-wide or global, unless the same role says so. "
          "Put the most relevant skills/experience/projects first (most relevant bullet first inside each role), "
          "drop irrelevant ones. Aim for ONE page: at most 3 bullets for older roles, at most 3 projects, at most 12 skills. "
          "If the candidate has substantial RELEVANT experience, up to TWO pages is fine: then up to 5 bullets for the "
@@ -408,33 +413,123 @@ def _browser():
             return shutil.which(n)
 
 
+def _kill_tree(p):
+    """Stop the browser and its children. Killing only the parent lets a dozen renderers linger and slow the PC."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:  # already gone
+            pass
+    if p.poll() is None:
+        p.kill()
+
+
+class _Printer:
+    """One headless Edge/Chrome that prints any number of pages, driven over its DevTools socket.
+    Starting a browser costs far more than printing, and fitting a long resume to one page can take a dozen prints."""
+
+    def __init__(self):
+        browser = _browser()
+        if not browser:
+            raise RuntimeError("Edge/Chrome not found for PDF export; use the HTML or DOCX download")
+        self.dir, self.ws, self.n = tempfile.TemporaryDirectory(ignore_cleanup_errors=True), None, 0
+        self.proc = subprocess.Popen(
+            [browser, "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--no-first-run", "--disable-extensions",
+             "--disable-background-networking", "--remote-debugging-port=0", f"--user-data-dir={self.dir.name}", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            self.ws = connect(self._address(), max_size=None).__enter__()
+            target = self._call("Target.createTarget", url="about:blank")["targetId"]
+            self.page = self._call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+            self.frame = self._call("Page.getFrameTree")["frameTree"]["frame"]["id"]
+        except Exception as e:
+            self.close()
+            raise RuntimeError(f"The browser did not start for PDF export ({type(e).__name__}); use the HTML or DOCX download") from e
+
+    def _address(self):
+        """The browser picks a free port and writes it, then the socket path, to this file."""
+        f, end = Path(self.dir.name) / "DevToolsActivePort", time.time() + 30
+        while time.time() < end and self.proc.poll() is None:
+            try:
+                lines = f.read_text().split()
+            except OSError:  # not there yet, or being written right now
+                lines = []
+            if len(lines) == 2:
+                return f"ws://127.0.0.1:{lines[0]}{lines[1]}"
+            time.sleep(0.05)
+        raise TimeoutError("no DevTools port")
+
+    def _call(self, method, **params):
+        self.n += 1
+        page = getattr(self, "page", None)
+        self.ws.send(json.dumps({"id": self.n, "method": method, "params": params, **({"sessionId": page} if page else {})}))
+        while True:  # events arrive on the same socket: skip them until our answer comes
+            reply = json.loads(self.ws.recv(timeout=15))
+            if reply.get("id") == self.n:
+                if "error" in reply:
+                    raise RuntimeError("PDF export failed: " + str(reply["error"].get("message")))
+                return reply["result"]
+
+    def pdf(self, markup):
+        self._call("Page.setDocumentContent", frameId=self.frame, html=markup)
+        return base64.b64decode(self._call("Page.printToPDF", preferCSSPageSize=True, printBackground=True)["data"])
+
+    def close(self):
+        """In the background: Windows can take most of a minute to end a browser, and nobody needs to wait for that."""
+        threading.Thread(target=self._shut_down, daemon=True).start()
+
+    def _shut_down(self):
+        try:
+            self.page = None
+            self._call("Browser.close")
+            self.proc.wait(20)
+        except Exception:  # it hangs, or never started properly
+            _kill_tree(self.proc)
+        self.dir.cleanup()
+
+
+IDLE_SECONDS = 20  # keep the browser this long after the last PDF: builds usually come several at a time
+_print_lock = threading.Lock()
+_printer = _idle = None
+
+
+def _drop_printer():
+    global _printer
+    with _print_lock:
+        if _printer:
+            _printer.close()
+        _printer = None
+
+
+@atexit.register
+def _stop_browser():
+    if _printer:
+        _kill_tree(_printer.proc)
+
+
 def render_pdf(r, template="classic", scale=1.0):
-    browser = _browser()
-    if not browser:
-        raise RuntimeError("Edge/Chrome not found for PDF export; use the HTML or DOCX download")
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-        src, out = Path(d) / "r.html", Path(d) / "r.pdf"
-        src.write_text(render_html(r, template, scale), encoding="utf-8")
-        p = subprocess.Popen(
-            [browser, "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--no-pdf-header-footer",
-             f"--user-data-dir={d}/prof", f"--print-to-pdf={out}", src.as_uri()],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        end, size = time.time() + 40, -1
-        while time.time() < end:  # DEVNULL: Edge's children can stall us. Take the PDF as soon as it stops growing, do not wait for Edge to exit
-            n = out.stat().st_size if out.exists() else 0
-            if n and n == size:
+    global _printer, _idle
+    markup = render_html(r, template, scale)
+    with _print_lock:
+        if _idle:
+            _idle.cancel()
+        for last_try in (False, True):  # a browser that hangs or crashed is replaced once
+            try:
+                _printer = _printer or _Printer()
+                pdf = _printer.pdf(markup)
                 break
-            size = n
-            if p.poll() is not None and not n:
-                break
-            time.sleep(0.25)
-        if p.poll() is None:
-            p.kill()
-        p.wait()
-        if out.exists() and out.stat().st_size:
-            return out.read_bytes()
-        raise RuntimeError("PDF export timed out; use the HTML or DOCX download")
+            except Exception as e:
+                if _printer:
+                    _printer.close()
+                    _printer = None
+                if last_try:
+                    raise e if isinstance(e, RuntimeError) else RuntimeError(f"PDF export failed ({type(e).__name__}); use the HTML or DOCX download") from e
+        _idle = threading.Timer(IDLE_SECONDS, _drop_printer)
+        _idle.daemon = True
+        _idle.start()
+    return pdf
 
 
 # ---------------------------------------------------------------- one page (rule 1.3)
@@ -474,16 +569,33 @@ def page_fill(pdf):
 MIN_SECOND_PAGE = 0.30  # a second page must be at least this full, or the resume is trimmed back to one page
 
 
+def _least_trim(r, fits):
+    """Remove as few items as possible until fits(resume). Binary search: every check prints a PDF, and a long
+    resume can need dozens of cuts. Returns the fully trimmed resume when nothing fits."""
+    cuts = [r]
+    while _trim_one(nxt := copy.deepcopy(cuts[-1])):
+        cuts.append(nxt)
+    lo, hi = 0, len(cuts) - 1  # cuts[0] is known not to fit
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if mid and fits(cuts[mid]):
+            hi = mid
+        else:
+            lo = mid + 1
+    return cuts[hi]
+
+
 def fit_one_page(r, template="classic", pages="one"):
     """-> (resume, pdf bytes, pages, flag).
     pages='one': always one page (shrinks type to 9pt, then drops the least relevant content).
     pages='auto': one page when it fits at a comfortable size; otherwise TWO pages if the second page is
     substantial (>=30% full), so relevant content is kept at normal size instead of being cut. Never more than two.
     flag is None when the result is fine, else a 'manual trim needed' message."""
-    if pages == "auto":
-        res = _fit_auto(r, template)
-        if res:
-            return res
+    return (pages == "auto" and _fit_auto(r, template)) or _fit_strict(r, template)
+
+
+def _fit_strict(r, template):
+    """Always one page."""
     r = copy.deepcopy(r)
     floor = max(MIN_PT / BASE_PT.get(template, 10.5), 0.8)
     scales = [1.0] + [round(1.0 - (1.0 - floor) * i / 3, 3) for i in (1, 2, 3)]
@@ -498,12 +610,9 @@ def fit_one_page(r, template="classic", pages="one"):
         return pdf, pages
 
     pdf, pages = attempt(r, scales)
-    trimmed = False
-    while pages > 1 and _trim_one(r):
-        trimmed = True
-        pdf, pages = attempt(r, [floor])
-    if trimmed and pages == 1:  # fits at the smallest type: see if a bigger one also fits
-        pdf, pages = attempt(r, scales)
+    if pages > 1:
+        r = _least_trim(r, lambda x: attempt(x, [floor])[1] == 1)
+        pdf, pages = attempt(r, scales)  # fits at the smallest type: see if a bigger one also fits
     flag = None if pages == 1 else f"Manual trim needed: still {pages} pages at {MIN_PT:g}pt"
     return r, pdf, pages, flag
 
@@ -518,7 +627,8 @@ def _fit_auto(r, template):
             return r, pdf, 1, None
     pdf = render_pdf(r, template, 1.0)
     n = pdf_pages(pdf)
-    while n > 2 and _trim_one(r):  # never more than two pages
+    if n > 2:  # never more than two pages
+        r = _least_trim(r, lambda x: pdf_pages(render_pdf(x, template, 1.0)) <= 2)
         pdf = render_pdf(r, template, 1.0)
         n = pdf_pages(pdf)
     if n == 2 and page_fill(pdf) >= MIN_SECOND_PAGE:

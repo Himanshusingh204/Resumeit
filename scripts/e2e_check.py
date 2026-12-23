@@ -5,18 +5,19 @@ Optional dev dependency, not in requirements.txt:  pip install playwright && pyt
 Run:  python scripts/e2e_check.py [--headed]        Exit code 1 if anything failed. Screenshots land in the printed folder.
 
 It reports: steps that failed, console errors, requests that came back 4xx/5xx (unless a step expects them),
-and layout problems (covered, overlapping, clipped or off-screen controls, sideways page scroll) on desktop and at 390px.
+and layout problems (covered, overlapping, clipped, off-screen or too small controls, sideways page scroll) from 320 to 1920px.
 """
-import copy, io, json, re, socket, sys, tempfile, threading, time, zipfile
+import copy, io, json, os, re, socket, sys, tempfile, threading, time, zipfile
 from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from app import ai, db, export, fetch, resume, scrape  # noqa: E402
-
 tmp = Path(tempfile.mkdtemp(prefix="resumeit_e2e_"))
+os.environ.update(DATA_DIR=str(tmp), JOBS_DIR=str(tmp / "jobs"), HOST="127.0.0.1", APP_PASSWORD="")  # before the app reads them
+from app import ai, boards, db, export, fetch, resume, scrape  # noqa: E402
+
 db.DB, export.JOBS_DIR = tmp / "e2e.db", tmp / "jobs"  # same isolation idea as tests/conftest.py
 db.init()
 SHOTS = tmp / "shots"; SHOTS.mkdir()
@@ -93,6 +94,7 @@ def fake_jobspy(**kw):
 
 
 scrape._jobspy = fake_jobspy
+boards._fetch = lambda site, term: []  # the free job feeds are real websites: keep the run offline
 fetch.job_from_url = lambda u: ("Fetched Role", "Fetch Co", "Python and SQL work building FastAPI services. " * 6)
 
 import uvicorn  # noqa: E402
@@ -148,18 +150,21 @@ def wire(p, label):
 
 
 LAYOUT_JS = """(scope)=>{
- const root=scope?document.querySelector(scope):document.body,out=[],vw=document.documentElement.clientWidth;
+ const touch=matchMedia('(pointer: coarse)').matches,root=scope?document.querySelector(scope):document.body,out=[],vw=document.documentElement.clientWidth;
  const d=e=>{let s=e.tagName.toLowerCase();if(e.id)s+='#'+e.id;else if(typeof e.className==='string'&&e.className.trim())s+='.'+e.className.trim().split(/\\s+/).join('.');
    const t=(e.innerText||e.value||e.getAttribute('aria-label')||'').trim().replace(/\\s+/g,' ').slice(0,26);return s+(t?'['+t+']':'')};
  if(!scope&&document.documentElement.scrollWidth>vw+1)out.push('page scrolls sideways: '+document.documentElement.scrollWidth+'px > '+vw+'px');
  const vis=[];
  for(const e of root.querySelectorAll('button,a[href],a[role=link],select,input:not([type=hidden]):not([type=file]),textarea,summary')){
-   if(e.closest('[hidden],.lock'))continue;
+   if(e.closest('[hidden],.lock,.skip')||!e.checkVisibility())continue;  // checkVisibility: also skips what a closed <details> holds
    const cs=getComputedStyle(e);if(cs.visibility==='hidden'||cs.display==='none')continue;
    const r=e.getBoundingClientRect();if(r.width<1||r.height<1)continue;
+   if(e.closest('#tabs')&&(r.left<0||r.right>vw))continue;  // the tab strip scrolls sideways on purpose
    vis.push(e);
    if(r.left<-1||r.right>vw+1)out.push(d(e)+' sticks out of the screen ('+Math.round(r.left)+'..'+Math.round(r.right)+' of '+vw+')');
-   if(e.type!=='checkbox'&&e.type!=='radio'&&(r.height<24||r.width<24))out.push(d(e)+' tap target only '+Math.round(r.width)+'x'+Math.round(r.height));
+   if(touch&&e.matches('input:not([type=checkbox]),select,textarea')&&parseFloat(cs.fontSize)<16)out.push(d(e)+' font under 16px: iOS will zoom');
+   const min=e.matches('.db a:not(.btn)')?18:touch&&!e.matches('#chipIn')?43:24;  // a link inside a sentence is as tall as its line
+   if(e.type!=='checkbox'&&e.type!=='radio'&&(r.height<min||r.width<24))out.push(d(e)+' tap target only '+Math.round(r.width)+'x'+Math.round(r.height));
  }
  for(const e of root.querySelectorAll('.job,.sec,.toast,.btn,.tag,.chip,.jt,.sub')){
    if(e.closest('[hidden]')||getComputedStyle(e).display==='none')continue;
@@ -168,16 +173,18 @@ LAYOUT_JS = """(scope)=>{
  }
  const rs=vis.map(e=>[e,e.getBoundingClientRect()]);
  for(let i=0;i<rs.length;i++)for(let j=i+1;j<rs.length;j++){const[a,A]=rs[i],[b,B]=rs[j];
-   if(a.contains(b)||b.contains(a)||a.closest('label')===b.closest('label')&&a.closest('label'))continue;
+   if(a.contains(b)||b.contains(a)||!!a.closest('.pop')!==!!b.closest('.pop')||!!a.closest('header.top')!==!!b.closest('header.top')||a.closest('label')===b.closest('label')&&a.closest('label'))continue;
    const w=Math.min(A.right,B.right)-Math.max(A.left,B.left),h=Math.min(A.bottom,B.bottom)-Math.max(A.top,B.top);
    if(w>4&&h>4)out.push(d(a)+' overlaps '+d(b)+' ('+Math.round(w)+'x'+Math.round(h)+'px)')}
- for(const e of vis){e.scrollIntoView({block:'center',inline:'nearest'});
+ for(const e of vis){if(document.querySelector('.menu[open]')&&!e.closest('.pop'))continue;e.scrollIntoView({block:'center',inline:'nearest'});
    const r=e.getBoundingClientRect(),x=Math.min(Math.max(r.left+r.width/2,0),vw-1),y=Math.min(Math.max(r.top+r.height/2,0),innerHeight-1),t=document.elementFromPoint(x,y);
    if(t&&!(e===t||e.contains(t)||t.contains(e)||(e.closest('label')&&e.closest('label').contains(t))))out.push(d(e)+' is covered by '+d(t))}
  window.scrollTo(0,0);return [...new Set(out)].slice(0,25)}"""
 
 
 def layout(view, scope=None):
+    page.evaluate("document.getElementById('toasts').innerHTML=''")  # messages cover things for 3 seconds, on purpose
+    page.add_style_tag(content=".job{content-visibility:visible!important}")  # rows off screen are not laid out otherwise
     for msg in page.evaluate(LAYOUT_JS, scope):
         LAYOUT.append(f"[{view}] {msg}")
 
@@ -201,7 +208,7 @@ def order():
 
 def close_preview():
     if page.is_visible("#pdlg"):
-        page.click("#pdlg >> text=Close")
+        page.click("#pdlg >> [aria-label^=Close]")
 
 
 def more(item):
@@ -270,6 +277,10 @@ def upload_text(text, name="cv.txt"):
     fc.value.set_files({"name": name, "mimeType": "text/plain", "buffer": text.encode()})
 
 
+def edit_json(text):
+    page.click("text=Review / edit"); page.click("#eadv summary"); page.fill("#pjson", text); page.click("#edlg >> text=Save")
+
+
 def view_dialog(sel, name):
     page.wait_for_selector(sel + "[open]")
     shot(name); layout(name, sel)
@@ -327,19 +338,29 @@ def desktop(b):
         page.focus("#drop")
         with page.expect_file_chooser():
             page.keyboard.press("Enter")
-    with step("review / edit: bad JSON refused, good JSON saved, unusable profile shows the alert"):
-        page.click("text=Review / edit"); expect(page.locator("#edlg")).to_be_visible(); layout("edit-dialog", "#edlg")
-        ALLOWED.add(422); page.fill("#pjson", "{not json"); page.click("#edlg >> text=Save"); toast("Invalid JSON"); expect(page.locator("#edlg")).to_be_visible()
-        p = copy.deepcopy(PROFILE); p["summary"] = "Edited summary"; page.fill("#pjson", json.dumps(p)); page.click("#edlg >> text=Save"); toast("Saved")
-        assert db.kv_get("profile")["summary"] == "Edited summary"
-        page.click("text=Review / edit"); page.fill("#pjson", json.dumps({"name": "Nameless"})); page.click("#edlg >> text=Save")
-        expect(page.locator("#alert")).to_be_visible(); layout("alert"); shot("04-alert")
-        page.click("#alert >> text=Paste text"); expect(page.locator("#tdlg")).to_be_visible(); page.click("#tdlg >> text=Close")
+    with step("review / edit form: change, add and remove entries, nothing else is lost"):
+        db.kv_set("profile", {**PROFILE, "extra": "keep me"}); page.reload(); page.wait_for_function("()=>document.getElementById('skel').hidden")
+        page.click("text=Review / edit"); expect(page.locator("#edlg")).to_be_visible(); layout("edit-dialog", "#edlg"); shot("04-edit")
+        page.click("#edlg >> text=Save"); toast("Saved"); assert db.kv_get("profile") == {**PROFILE, "extra": "keep me"}, "saving without a change altered the profile"
+        page.click("text=Review / edit"); page.get_by_label("Summary").fill('Edited "summary" <b>'); page.get_by_label("Skills (one per line)").fill("Python\nSQL, Excel (VLOOKUP, Pivot)")
+        page.click("#edlg >> text=Add a job"); new = page.locator("#eform [data-s=experience] .ei").last
+        new.get_by_label("Job title").fill("Intern"); new.get_by_label("Company").fill("New Co"); new.get_by_label("What you did (one point per line)").fill("Tested things\n\nWrote docs")
+        page.locator("#eform [data-s=projects] .ei >> text=Remove").click(); page.click("#edlg >> text=Add education"); page.click("#edlg >> text=Save"); expect(page.locator("#edlg")).not_to_be_visible()
+        p = db.kv_get("profile"); assert p["summary"] == 'Edited "summary" <b>' and p["skills"] == ["Python", "SQL", "Excel (VLOOKUP, Pivot)"], p
+        assert p["experience"][1]["company"] == "New Co" and p["experience"][1]["bullets"] == ["Tested things", "Wrote docs"] and p["experience"][0] == PROFILE["experience"][0]
+        assert p["projects"] == [] and p["education"] == PROFILE["education"] and p["extra"] == "keep me", p  # an empty new entry is not saved
+        page.click("text=Review / edit"); assert page.get_by_label("Summary").input_value() == 'Edited "summary" <b>'; page.get_by_label("Full name").fill(""); page.click("#edlg >> text=Save"); toast("name is needed"); page.click("#edlg >> [aria-label^=Close]")
+    with step("edit as JSON: bad JSON refused, good JSON saved, unusable profile shows the alert"):
+        edit_json("{not json"); toast("Invalid JSON"); expect(page.locator("#edlg")).to_be_visible(); page.click("#edlg >> [aria-label^=Close]")
+        edit_json(json.dumps(PROFILE)); expect(page.locator("#edlg")).not_to_be_visible(); assert db.kv_get("profile") == PROFILE
+        edit_json(json.dumps({"name": "Nameless"})); expect(page.locator("#alert")).to_be_visible(); layout("alert"); shot("04-alert")
+        page.click("#alert >> text=Paste text"); expect(page.locator("#tdlg")).to_be_visible(); page.click("#tdlg >> [aria-label=Close]")
         with page.expect_file_chooser() as fc:
             page.click("#alert >> text=Upload another file")
         fc.value.set_files({"name": "cv.txt", "mimeType": "text/plain", "buffer": RESUME_TEXT.encode()}); expect(page.locator("#alert")).to_be_hidden()
-        page.click("text=Review / edit"); page.fill("#pjson", json.dumps({"name": "Nameless"})); page.click("#edlg >> text=Save"); expect(page.locator("#alert")).to_be_visible()
+        db.kv_set("profile", {"name": "Nameless"}); page.reload(); expect(page.locator("#alert")).to_be_visible()
         page.click("#alert >> text=Delete it"); expect(page.locator("#alert")).to_be_hidden(); upload_text(RESUME_TEXT); expect(page.locator("#profView .who b")).to_have_text("Priya Sharma")
+        toast("1 role and 6 skills")
     with step("top bar selects: length and template persist"):
         page.select_option("#pg", "one"); page.wait_for_timeout(300); assert db.kv_get("pages") == "one"; page.select_option("#pg", "auto")
         for t in ("modern", "classic"):
@@ -357,7 +378,7 @@ def desktop(b):
         page.click("button:has(#ic)"); view_dialog("#idlg", "07-issues"); body = page.inner_text("#issues")
         assert "scrape_failed" in body and "no_results" in body, body; assert page.inner_text("#ic") == str(len(db.q("SELECT 1 FROM issues")))
         page.click("#idlg >> text=Clear all"); expect(page.locator("#issues")).to_contain_text("Nothing skipped"); expect(page.locator("#ic")).to_have_text("0")
-        page.click("#idlg >> text=Close"); expect(page.locator("#idlg")).not_to_be_visible()
+        page.click("#idlg >> [aria-label^=Close]"); expect(page.locator("#idlg")).not_to_be_visible()
     with step("chips: add with Enter / comma / blur, no duplicates, remove with x and Backspace"):
         ci = page.locator("#chipIn"); ci.click(); ci.fill("alpha"); ci.press("Enter"); ci.fill("beta"); ci.press(","); ci.fill("alpha"); ci.press("Enter"); ci.fill("gamma"); page.click("#c2 .lbl")
         assert page.evaluate("terms") == ["alpha", "beta", "gamma"], page.evaluate("terms")
@@ -382,14 +403,14 @@ def desktop(b):
         page.evaluate("terms.length=0;drawChips()"); page.evaluate("document.querySelectorAll('.site').forEach(c=>c.checked=c.value==='linkedin')")
         page.fill("#chipIn", "autobuild python"); page.keyboard.press("Enter"); page.check("#auto")
         expect(page.locator("#gob")).to_have_text("Find jobs and build resumes"); page.click("#gob")
-        page.wait_for_selector("#pdlg[open]", timeout=90000); idle(); page.uncheck("#auto"); expect(page.locator("#gob")).to_have_text("Find jobs")
+        page.wait_for_selector("#pdlg[open]", timeout=90000); idle(); page.evaluate("$('auto').checked=false;$('auto').onchange()"); expect(page.locator("#gob")).to_have_text("Find jobs")
         assert len([j for j in J() if j["title"].startswith("Auto ") and j["status"] == "done"]) == 2
     with step("preview dialog: safety box, locked PDF/DOCX, downloads, templates, what changed"):
         view_dialog("#pdlg", "09-preview-locked")
         for sel in ("#ppdf", "#pdoc"):
             assert page.get_attribute(sel, "aria-disabled") == "true" and page.get_attribute(sel, "href") is None and "Locked" in page.get_attribute(sel, "title")
             assert float(page.evaluate(f"getComputedStyle(document.querySelector('{sel}')).opacity")) < 0.6, "locked button is not dimmed"
-        page.click("#ppdf"); toast("tick the box"); page.click("#pdoc")
+        page.click("#ppdf", force=True); toast("tick the box"); page.click("#pdoc", force=True)  # force: Playwright waits for ever on aria-disabled
         assert page.url == URL, "locked link navigated"
         page.check("#pok"); assert page.get_attribute("#ppdf", "aria-disabled") == "false" and "/resume.pdf" in page.get_attribute("#ppdf", "href"); shot("10-preview-unlocked")
         with page.expect_download(timeout=60000) as dl:
@@ -409,11 +430,11 @@ def desktop(b):
             layout(f"preview-{t}", "#pdlg")
         assert len(bodies) == 7, "templates do not look different"
         page.select_option("#ptpl", "classic")
-        page.click("#chg"); expect(page.locator("#dfv")).to_be_visible(); assert page.locator("#dfv ins, #dfv del").count() > 0; shot("11-what-changed"); page.click("#chg"); expect(page.locator("#dfv")).to_be_hidden()
+        expect(page.locator("#dfv")).to_be_visible(); assert page.locator("#dfv ins, #dfv del").count() > 0; shot("11-what-changed"); page.click("#chg"); expect(page.locator("#dfv")).to_be_hidden(); page.click("#chg"); expect(page.locator("#dfv")).to_be_visible()
         page.check("#pok"); page.keyboard.press("Escape"); expect(page.locator("#pdlg")).not_to_be_visible()
     with step("reopening a preview resets the safety box"):
         row("Auto Backend Engineer").locator("text=Preview").click(); expect(page.locator("#pok")).not_to_be_checked(); assert page.get_attribute("#pdoc", "aria-disabled") == "true"
-        page.click("#pdlg >> text=Close")
+        page.click("#pdlg >> [aria-label^=Close]")
 
     print("filters, tabs, sort, search")
     with step("each filter changes the list the way the data says it should"):
@@ -439,8 +460,12 @@ def desktop(b):
         assert ids() == expected("all", hsr=False, fres=False, fskill=False) and len(ids()) == 10, ids()
         set_filters(); page.click("#tabs button[data-f=all]")
     with step("sort by best match, back to newest; search box filters and clears"):
-        byid = {j["id"]: j for j in J()}
-        rk = lambda i: (json.loads(byid[i]["match"])["score"] if byid[i]["match"] and "score" in json.loads(byid[i]["match"]) else min(99, len(json.loads(byid[i]["fit"] or "[]")) * 8))  # noqa: E731
+        byid = {j["id"]: j for j in page.evaluate("jobs")}
+
+        def rk(i):  # same rule as rank() in the page: score or skills, senior far down, reachable and fresh jobs a little up
+            j = byid[i]
+            base = json.loads(j["match"] or "{}").get("score", min(99, len(json.loads(j["fit"] or "[]")) * 8))
+            return base - 60 * j["senior"] + 3 * j["location_ok"] + 2 * (j["age_days"] is not None and j["age_days"] <= 3)
         want = sorted(order(), key=lambda i: -rk(i)); page.select_option("#sort", "match"); assert order() == want, (order(), want)
         page.select_option("#sort", "new"); page.fill("#q", "auto"); assert all("Auto" in t for t in page.eval_on_selector_all("#jobs .jt", "e=>e.map(x=>x.textContent)")) and len(ids()) == 2
         page.fill("#q", "zzzz"); expect(page.locator("#emptyS")).to_be_visible(); page.fill("#q", ""); check_list("cleared search")
@@ -449,9 +474,14 @@ def desktop(b):
     with step("Build on one row: queued at once, preview opens by itself within a few seconds"):
         t0 = time.time(); row("Backend Engineer").get_by_role("button", name="Build", exact=True).click()
         page.wait_for_selector("#pdlg[open]", timeout=60000); took = time.time() - t0; idle()
-        assert took < 12, f"preview took {took:.0f}s after the click: polling is too slow"; expect(page.locator("#pt")).to_have_text("Backend Engineer"); page.click("#pdlg >> text=Close")
+        assert took < 12, f"preview took {took:.0f}s after the click: polling is too slow"; expect(page.locator("#pt")).to_have_text("Backend Engineer"); page.click("#pdlg >> [aria-label^=Close]")
     with step("Build N matching: confirm text, queue, Build now, Stop queue"):
-        DELAY[0] = 3.0; page.wait_for_selector("#pendb:not([hidden])"); DLG.clear(); page.click("#pendb"); assert "AI calls" in DLG[-1], DLG
+        DELAY[0] = 3.0; page.wait_for_selector("#pendb:not([hidden])"); DLG.clear(); page.click("#pendb")
+        for _ in range(50):  # the question comes after the page asked the server for an estimate
+            if DLG:
+                break
+            page.wait_for_timeout(100)
+        assert "AI calls" in DLG[-1], DLG
         page.wait_for_selector("#stopb:not([hidden])", timeout=20000); shot("13-queue")
         q = page.locator("#jobs .job", has=page.locator(".tag.queued")).first.locator("text=Build now"); q.click(); toast("Building")
         page.wait_for_selector("#stopb:not([hidden])", timeout=20000); page.click("#stopb"); toast("taken out of the queue"); idle(120000); close_preview()
@@ -465,9 +495,9 @@ def desktop(b):
         page.click("#tabs button[data-f=error]"); expect(page.locator("#jobs .err")).to_contain_text("refused"); layout("failed-row"); page.click("#tabs button[data-f=all]")
     with step("Rebuild a ready row: preview opens again by itself"):
         t0 = time.time(); row("Backend Engineer").get_by_role("button", name="Rebuild").click(); page.wait_for_selector("#pdlg[open]", timeout=60000)
-        assert time.time() - t0 < 14, "rebuild preview too slow"; idle(); page.click("#pdlg >> text=Close")
+        assert time.time() - t0 < 14, "rebuild preview too slow"; idle(); page.click("#pdlg >> [aria-label^=Close]")
     with step("row: Preview, PDF, DOCX, Folder, Cover letter"):
-        r = row("Backend Engineer"); r.get_by_role("button", name="Preview").click(); expect(page.locator("#pdlg")).to_be_visible(); page.click("#pdlg >> text=Close")
+        r = row("Backend Engineer"); r.get_by_role("button", name="Preview").click(); expect(page.locator("#pdlg")).to_be_visible(); page.click("#pdlg >> [aria-label^=Close]")
         for f, magic in (("pdf", b"%PDF"), ("docx", b"PK")):
             href = r.locator(f"a:text-is('{f.upper()}')").get_attribute("href"); res = page.request.get(URL.rstrip("/") + href); assert res.ok and res.body()[:len(magic)] == magic, (f, res.status)
         assert "Downloads straight away" in r.locator("a:text-is('PDF')").get_attribute("title") and page.is_visible("#dlHint")
@@ -491,10 +521,10 @@ def desktop(b):
         page.click("text=Paste a link or description"); expect(page.locator("#mdlg")).to_be_visible(); layout("add-job", "#mdlg"); shot("14-add-job")
         page.click("#mdlg >> text=Build resume"); toast("Paste the job description")
         page.fill("#mt", "Pasted Role"); page.fill("#mc", "Paste Co"); page.fill("#md", "We need Python and SQL and FastAPI for services. " * 4); page.click("#mdlg >> text=Build resume")
-        page.wait_for_selector("#pdlg[open]", timeout=60000); idle(); page.click("#pdlg >> text=Close")
+        page.wait_for_selector("#pdlg[open]", timeout=60000); idle(); page.click("#pdlg >> [aria-label^=Close]")
         page.click("text=Paste a link or description"); page.fill("#mu", "https://example.com/some-job"); page.click("#mdlg >> text=Build resume")
-        page.wait_for_selector("#pdlg[open]", timeout=60000); idle(); page.click("#pdlg >> text=Close")
-        page.click("text=Paste a link or description"); ALLOWED.add(409); page.fill("#mu", "https://example.com/some-job"); page.click("#mdlg >> text=Build resume"); toast("already added"); page.click("#mdlg >> text=Close")
+        page.wait_for_selector("#pdlg[open]", timeout=60000); idle(); page.click("#pdlg >> [aria-label^=Close]")
+        page.click("text=Paste a link or description"); ALLOWED.add(409); page.fill("#mu", "https://example.com/some-job"); page.click("#mdlg >> text=Build resume"); toast("already added"); page.click("#mdlg >> [aria-label^=Close]")
     with step("More menu: opens, closes on outside click, Jobs folder, Backup, Fix 2-page PDFs"):
         page.click("#moreM summary"); expect(page.locator("#moreM .pop")).to_be_visible(); layout("more-menu"); shot("15-more")
         page.click("h1"); expect(page.locator("#moreM .pop")).to_be_hidden()
@@ -503,14 +533,27 @@ def desktop(b):
         with page.expect_download() as dl:
             page.click("#moreM >> text=Backup")
         z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes())); assert "resumeit.db" in z.namelist() and any(n.startswith("jobs/") for n in z.namelist())
+        backup = Path(dl.value.path()).read_bytes()
         more("Fix 2-page PDFs"); toast("queued for re-fit"); idle()
+    with step("Restore backup: Cancel changes nothing, a wrong file is refused, a good one brings the data back"):
+        n0 = len(J()); db.x("DELETE FROM jobs WHERE id=(SELECT max(id) FROM jobs)")
+        good = {"name": "b.zip", "mimeType": "application/zip", "buffer": backup}
+        ACCEPT[0] = False; page.set_input_files("#rfile", good); page.wait_for_timeout(300); ACCEPT[0] = True; assert "replaces your current jobs" in DLG[-1]
+        assert db.q("SELECT count(*) n FROM jobs")[0]["n"] == n0 - 1
+        ALLOWED.add(422); page.set_input_files("#rfile", {**good, "buffer": b"not a zip"}); toast("not a zip")
+        page.set_input_files("#rfile", good); toast(f"Backup restored: {n0} jobs"); page.wait_for_function(f"()=>jobs.length=={n0}"); expect(page.locator("#pdlg")).not_to_be_visible()
+    with step("server unreachable: says so, then recovers by itself"):
+        page.route("**/api/**", lambda r: r.abort()); page.evaluate("tick()"); expect(page.locator("#st")).to_contain_text("Cannot reach Resumeit"); NET.clear()
+        page.unroute("**/api/**"); expect(page.locator("#st")).not_to_contain_text("Cannot reach", timeout=8000); NET.clear()
 
     mobile(b)
+    widths(b)
+    pdf_checks()
 
     page.bring_to_front()
     with step("Delete all jobs: confirm text, empty state offers the next step"):
         page.set_viewport_size({"width": 1360, "height": 860}); DLG.clear(); page.click("text=Delete all jobs"); assert "ALL jobs" in DLG[-1]; page.wait_for_function("()=>jobs.length==0")
-        expect(page.locator("#emptyS")).to_contain_text("No jobs yet"); page.click("#emptyS >> text=Add a job"); expect(page.locator("#mdlg")).to_be_visible(); page.click("#mdlg >> text=Close")
+        expect(page.locator("#emptyS")).to_contain_text("No jobs yet"); page.click("#emptyS >> text=Add a job"); expect(page.locator("#mdlg")).to_be_visible(); page.click("#mdlg >> [aria-label^=Close]")
         shot("16-no-jobs"); layout("no-jobs")
     ctx.close()
 
@@ -529,17 +572,40 @@ def mobile(b):
         page.locator("#tabs button[data-f=done]").scroll_into_view_if_needed(); page.click("#tabs button[data-f=done]"); assert ids() == expected("done"); page.click("#tabs button[data-f=all]")
     with step("mobile: preview, safety box, issues, add job, edit, AI help dialogs"):
         page.locator("#jobs .job >> text=Preview >> nth=0").click(); view_dialog("#pdlg", "m3-preview"); page.tap("#pok"); assert page.get_attribute("#ppdf", "aria-disabled") == "false"
-        layout("m-preview-unlocked", "#pdlg"); page.click("#pdlg >> text=Close")
-        page.click("button:has(#ic)"); view_dialog("#idlg", "m4-issues"); page.click("#idlg >> text=Close")
-        page.click("text=Paste a link or description"); view_dialog("#mdlg", "m5-add"); page.click("#mdlg >> text=Close")
-        page.click("text=Review / edit"); view_dialog("#edlg", "m6-edit"); page.click("#edlg >> text=Close")
-        page.click("#aiPill"); view_dialog("#adlg", "m7-ai"); page.click("#adlg >> text=Close")
+        layout("m-preview-unlocked", "#pdlg"); page.click("#pdlg >> [aria-label^=Close]")
+        page.click("button:has(#ic)"); view_dialog("#idlg", "m4-issues"); page.click("#idlg >> [aria-label^=Close]")
+        page.click("text=Paste a link or description"); view_dialog("#mdlg", "m5-add"); page.click("#mdlg >> [aria-label^=Close]")
+        page.click("text=Review / edit"); view_dialog("#edlg", "m6-edit"); page.click("#edlg >> [aria-label^=Close]")
+        page.click("#aiPill"); view_dialog("#adlg", "m7-ai"); page.click("#adlg >> [aria-label^=Close]")
     with step("mobile: More menu and theme button reachable"):
         page.click("#moreM summary"); layout("m-more"); shot("m8-more"); page.click("#moreM summary"); page.click("#themeB")
     with step("mobile: Build now / Rebuild / tracker clickable"):
         done = page.locator("#jobs .job", has=page.locator(".tag.done")).first; done.get_by_role("button", name="Rebuild").click(); toast("Building")
-        page.wait_for_selector("#pdlg[open]", timeout=60000); page.click("#pdlg >> text=Close"); idle()
+        page.wait_for_selector("#pdlg[open]", timeout=60000); page.click("#pdlg >> [aria-label^=Close]"); idle()
     ctx.close(); page = desk
+
+
+WIDTHS = [(320, 640), (360, 740), (390, 844), (768, 1024), (1024, 768), (1366, 768), (1920, 1080)]
+
+
+def widths(b):
+    """Every common screen width, both themes: the jobs list, open filters, and the two biggest dialogs."""
+    global page
+    desk = page
+    for w, h in WIDTHS:
+        for theme in ("light", "dark"):
+            ctx = b.new_context(viewport={"width": w, "height": h}, is_mobile=w <= 768, has_touch=w <= 768, color_scheme=theme)
+            page = ctx.new_page(); page.set_default_timeout(8000); wire(page, f"{w} {theme}")
+            with step(f"{w}px {theme}"):
+                page.goto(URL); page.wait_for_function("()=>document.getElementById('skel').hidden"); page.wait_for_timeout(350)
+                shot(f"w{w}-{theme}"); layout(f"{w} {theme}")
+                if theme == "light":  # sizes do not depend on the colours
+                    page.evaluate("document.getElementById('fdet').open=true"); layout(f"{w} filters"); page.evaluate("document.getElementById('fdet').open=false")
+                    page.click("#moreM summary"); layout(f"{w} more menu"); page.click("#moreM summary")
+                    page.click("text=Review / edit"); page.wait_for_timeout(150); view_dialog("#edlg", f"w{w}-edit"); page.click("#edlg [aria-label=Close]")
+                page.locator("#jobs >> text=Preview").first.click(); page.wait_for_timeout(300); view_dialog("#pdlg", f"w{w}-{theme}-preview")
+            ctx.close()
+    page = desk
 
 
 def pdf_checks():
@@ -562,7 +628,6 @@ if __name__ == "__main__":
             browser = p.chromium.launch(channel="msedge", headless=headless)
         try:
             desktop(browser)
-            pdf_checks()
         finally:
             browser.close()
     server.should_exit = True

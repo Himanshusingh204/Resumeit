@@ -98,3 +98,21 @@ def test_fresher_leads_with_education_and_skills_do_not_split():
                             "education": [{"degree": "B.Com", "school": "U", "year": "2024"}]})
     assert h.index("<h2>Education") < h.index("<h2>Projects") and "Experience" not in h
     assert "<span style='white-space:nowrap'>MS Excel</span>" in h
+
+
+def test_a_hung_browser_is_replaced_once(monkeypatch):
+    monkeypatch.undo()  # the real render_pdf, with fake browsers
+    made = []
+
+    class Fake:
+        def __init__(self): made.append(self); self.closed = False
+        def close(self): self.closed = True
+        def pdf(self, markup):
+            if self is made[0]:
+                raise TimeoutError("stuck")
+            return b"%PDF"
+    monkeypatch.setattr(resume, "_Printer", Fake)
+    monkeypatch.setattr(resume, "_printer", None)
+    assert resume.render_pdf(SHORT) == resume.render_pdf(SHORT) == b"%PDF"
+    assert len(made) == 2 and made[0].closed and not made[1].closed  # the second one is reused
+    resume._idle.cancel()

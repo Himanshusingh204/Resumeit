@@ -2,7 +2,7 @@
 
 Each (term, site) is scraped on its own: a blocked or broken board loses only itself, and the
 failure is written to the issues log instead of aborting the whole run."""
-import json
+import json, time
 
 from . import boards, db
 
@@ -13,6 +13,28 @@ COUNTRY = {"in": "India", "us": "usa", "gb": "uk", "ca": "canada", "au": "austra
 def _jobspy(**kw):
     from jobspy import scrape_jobs  # lazy: heavy import (pandas); tests replace this function
     return scrape_jobs(**kw).to_dict("records")
+
+
+PAUSE_AFTER, PAUSE_SECONDS = 3, 30 * 60  # errors in a row before a board is left alone, and for how long
+
+
+def paused():
+    """Boards that keep failing and are skipped for now."""
+    return sorted(s for s, h in (db.kv_get("site_health") or {}).items() if h["until"] > time.time())
+
+
+def _record(site, ok):
+    """An empty result is normal; only errors count. A success clears the record."""
+    health = db.kv_get("site_health") or {}
+    if ok:
+        if health.pop(site, None) is None:
+            return
+    else:
+        fails = health.get(site, {}).get("fails", 0) + 1
+        health[site] = {"fails": fails, "until": time.time() + PAUSE_SECONDS if fails >= PAUSE_AFTER else 0}
+        if fails == PAUSE_AFTER:
+            db.issue("board_paused", site, f"failed {fails} times in a row; skipped for {PAUSE_SECONDS // 60} minutes")
+    db.kv_set("site_health", health)
 
 
 def _s(v):
@@ -29,6 +51,8 @@ def scrape(term, location="", country="in", sites=("indeed", "linkedin", "naukri
     for site in sites:
         if site == "naukri" and (country != "in" or remote):
             continue  # Naukri only covers India
+        if site in paused():
+            continue
         ref = f"{term} @ {site}"
         try:
             if site in boards.APIS:
@@ -40,7 +64,9 @@ def scrape(term, location="", country="in", sites=("indeed", "linkedin", "naukri
                                linkedin_fetch_description=True, verbose=0)
         except Exception as e:
             db.issue("scrape_failed", ref, e)
+            _record(site, False)
             continue
+        _record(site, True)
         if not rows:
             db.issue("no_results", ref, "board returned nothing (blocked, or no matching jobs)")
             continue

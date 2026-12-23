@@ -464,6 +464,24 @@
       cursor: not-allowed;
     }
     
+    .btn .lbl {
+      font: inherit;
+      letter-spacing: normal;
+      text-transform: none;
+      color: inherit;
+      margin: 0;
+    }
+    
+    #jump {
+      display: none;
+    }
+    
+    @media (max-width: 980px) {
+      #jump:not([hidden]) {
+        display: inline-flex;
+      }
+    }
+    
     .btn.icon {
       width: 34px;
       padding: 0;
@@ -576,8 +594,12 @@
       color: var(--mut);
       margin: 0 0 12px;
       display: flex;
-      justify-content: space-between;
+      gap: 10px;
       align-items: center;
+    }
+    
+    #s1 {
+      margin-left: auto;
     }
     
     .lbl .step-tag {
@@ -749,6 +771,8 @@
       cursor: pointer;
       color: var(--mut);
       line-height: 0;
+      min-width: 24px;
+      min-height: 24px;
       padding: 3px;
       border-radius: 3px;
     }
@@ -840,6 +864,7 @@
     }
     
     details summary {
+      padding: 3px 0;
       cursor: pointer;
       color: var(--mut);
       font-size: 13px;
@@ -1127,6 +1152,8 @@
     }
     
     .sub a {
+      display: inline-block;
+      padding: 3px 0;
       color: var(--accent);
       text-decoration: none;
       border-bottom: 1px solid transparent;
@@ -1694,6 +1721,12 @@
     /* Toast Notifications */
     #toasts {
       position: fixed;
+      inset: auto;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      overflow: visible;
       right: 24px;
       bottom: 24px;
       display: flex;
@@ -1721,6 +1754,32 @@
       box-shadow: var(--shadow-lg);
     }
 
+    /* Resume edit form */
+    .ei {
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      background: var(--hover-subtle);
+      padding: 0 12px 12px;
+      margin-top: 10px;
+    }
+    
+    .ei .btn {
+      margin-top: 10px;
+    }
+    
+    #eform h3 {
+      font-size: 14.5px;
+      margin: 24px 0 0;
+    }
+    
+    #eform textarea {
+      min-height: 84px;
+    }
+    
+    .public .fold {
+      display: none;
+    }
+
     /* Scrollbars */
     ::-webkit-scrollbar {
       width: 8px;
@@ -1741,12 +1800,29 @@
       .btn.icon, .btn.sm.icon {
         min-width: 44px !important;
       }
+      input, select, textarea, select.btn, select.btn.sm {
+        font-size: 16px !important; /* below 16px iOS zooms the page when a field is tapped */
+      }
+      details > summary {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+      }
+      .ai {
+        min-height: 44px;
+      }
+      .sub a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 8px;
+      }
       .tabs button {
         min-height: 44px;
       }
       .chip button {
         min-width: 44px;
-        min-height: 32px;
+        min-height: 44px;
       }
       .boards span {
         min-height: 44px;
@@ -1769,6 +1845,9 @@
       .tools input {
         width: 100%;
       }
+      #flt > * {
+        max-width: 100%;
+      }
       .tools {
         margin-left: 0;
         width: 100%;
@@ -1778,15 +1857,27 @@
       }
     }
 
-    /* Mobile: one-line sticky header, tools scroll sideways instead of wrapping into 3 rows */
+    /* Phones: every header control stays visible (nothing hides behind sideways scrolling), so the header scrolls away */
     @media (max-width: 600px) {
       html, body { overflow-x: clip; }
-      header.top { position: sticky; top: 0; z-index: 30; background: var(--bg, Canvas); padding-top: env(safe-area-inset-top); }
+      header.top { position: static; padding-top: env(safe-area-inset-top); }
+      .top > div { gap: 8px; }
+      .brand { flex: 1; order: -3; }
       .brand .badge { display: none; }
-      .tn { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: 6px 2px 8px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-      .tn > * { flex: 0 0 auto; }
-      .tn::-webkit-scrollbar { display: none; }
-      .menu .pop { position: fixed; top: 56px; right: 12px; }
+      .tn { display: contents; }
+      #themeB { order: -2; }
+      #moreM { order: -1; }
+      .top select.btn { flex: 1 1 40%; min-width: 0; max-width: none; order: 1; }
+      .menu .pop { top: 50px; }
+      .dh > b { flex: 1 1 calc(100% - 60px); }
+      .dh > .btn.icon { order: 1; }
+      .dh > :not(b):not(.icon) { order: 2; flex: 1; justify-content: center; }
+      dialog { width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+      dialog[open] { display: flex; flex-direction: column; }
+      .dh { padding: 10px 14px; padding-top: max(10px, env(safe-area-inset-top)); }
+      .db { flex: 1; min-height: 0; max-height: none; padding: 14px; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+      #toasts { left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); }
+      .toast { max-width: none; }
       main, .wrap { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
     }
 
@@ -1835,7 +1926,7 @@
             More <svg viewBox="0 0 24 24" style="margin-left: 2px"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="pop">
-            <button class="btn sm" onclick="openFolder()" title="Every finished resume is saved here">
+            <button class="btn sm fold" onclick="openFolder()" title="Every finished resume is saved here">
               <svg viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
               Jobs folder
             </button>
@@ -1843,12 +1934,18 @@
               <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               Backup
             </a>
+            <button class="btn sm" onclick="$('rfile').click()" title="Load a zip made by Backup">
+              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Restore backup
+            </button>
             <button class="btn sm" onclick="refit()" title="Re-fit already built resumes to one page. No AI calls.">
               <svg viewBox="0 0 24 24"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
               Fix 2-page PDFs
             </button>
           </div>
         </details>
+
+        <a class="btn sm" id="jump" href="#main" hidden></a>
 
         <button class="btn sm" onclick="openIssues()">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -1878,6 +1975,7 @@
         </div>
         
         <input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden>
+        <input type="file" id="rfile" accept=".zip" aria-label="Backup zip to restore" hidden>
         
         <div class="row" style="margin-top: 10px">
           <button class="btn sm ghost" onclick="$('tdlg').showModal()">
@@ -2003,6 +2101,9 @@
 
     <!-- Main Feed: Jobs List & Management -->
     <main id="main" tabindex="-1">
+      <!-- Shown only when the app is hosted -->
+      <div class="note" id="pubNote" role="note" hidden></div>
+      
       <!-- Error Alert Box -->
       <div class="alert" id="alert" hidden>
         <div>
@@ -2126,7 +2227,7 @@
         <span>I have read this resume and checked it is true<small>PDF and DOCX stay locked until you tick this. Nothing is checked for you: you are the one who sends it.</small></span>
       </label>
       
-      <button class="btn sm" id="chg" onclick="showDiff()" style="margin-bottom: 10px">
+      <button class="btn sm" id="chg" aria-controls="dfv" aria-expanded="false" onclick="showDiff()" style="margin-bottom: 10px">
         <svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
         What changed
       </button>
@@ -2193,17 +2294,22 @@
     </div>
   </dialog>
 
-  <!-- Dialog 4: Edit Parsed Resume (JSON) -->
+  <!-- Dialog 4: Review / Edit Resume -->
   <dialog id="edlg" aria-labelledby="edlgT">
     <div class="dh">
-      <b id="edlgT">Edit parsed resume (JSON)</b>
+      <b id="edlgT">Review your resume</b>
       <button class="btn sm p" onclick="saveP()">Save</button>
       <button class="btn sm icon" onclick="$('edlg').close()" aria-label="Close">
         <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
     </div>
     <div class="db">
-      <textarea id="pjson" aria-label="Parsed resume as JSON" style="min-height: 55vh; font: 13px var(--mono)"></textarea>
+      <div class="mut">Every tailored resume is built only from what is written here. Fix anything that was read wrong.</div>
+      <div id="eform"></div>
+      <details id="eadv">
+        <summary>Advanced: edit as JSON</summary>
+        <textarea id="pjson" aria-label="Resume as JSON" style="min-height: 45vh; margin-top: 10px; font: 13px var(--mono)"></textarea>
+      </details>
     </div>
   </dialog>
 
@@ -2252,7 +2358,7 @@
   </dialog>
 
   <!-- Live Toast Container -->
-  <div id="toasts" role="status" aria-live="polite"></div>
+  <div id="toasts" popover="manual" role="status" aria-live="polite"></div>
 
   <!-- ==========================================================================
        Application JavaScript Logic
@@ -2293,6 +2399,10 @@
       el.setAttribute('role', isError ? 'alert' : 'status');
       el.textContent = message;
       $('toasts').append(el);
+      if ($('toasts').showPopover) { // shown again each time, so it sits above an open dialog
+        $('toasts').hidePopover();
+        $('toasts').showPopover();
+      }
       
       setTimeout(() => el.remove(), isError ? 8000 : 3200);
       
@@ -2397,6 +2507,11 @@
       const data = await api('/api/profile');
       const profile = data.profile;
       profOk = !data.problem;
+      document.body.classList.toggle('public', !!data.public);
+      $('pubNote').hidden = !data.public;
+      $('pubNote').textContent = (data.open
+        ? 'This site has no password: anyone with the link can see your resume and use your AI key. Set APP_PASSWORD on the server to lock it. '
+        : '') + 'Hosted copies can lose their data when the server restarts, so download a Backup (More menu) after important changes.';
       TPL = data.template;
       $('tpl').value = TPL;
       $('pg').value = data.pages || 'auto';
@@ -2438,6 +2553,7 @@
           ${(profile.skills || []).slice(0, 10).map((s) => `<span class="t">${esc(s)}</span>`).join('')}
           ${(profile.skills || []).length > 10 ? `<span class="t">+${profile.skills.length - 10}</span>` : ''}
         </div>
+        <p class="help">We found ${foundText(profile)}. Is that right?</p>
         <button class="btn sm" onclick="editP()" style="margin-bottom: 10px">Review / edit</button>
       ` : '';
       
@@ -2445,14 +2561,17 @@
       window._p = profile;
     }
 
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const foundText = (p) => `${plural((p.experience || []).length, 'role')} and ${plural((p.skills || []).length, 'skill')}`;
+    const readToast = (p) => toast(`Resume read. We found ${foundText(p)}. Check them under Review / edit.`);
+
     async function upload(file) {
       if (!file) return;
       $('dropT').textContent = 'Reading your resume...';
       const formData = new FormData();
       formData.append('f', file);
       try {
-        await api('/api/profile/upload', { method: 'POST', body: formData });
-        toast('Resume read. Check it, then find jobs.');
+        readToast(await api('/api/profile/upload', { method: 'POST', body: formData }));
       } catch (err) {
         toast(err.message, 1);
       }
@@ -2479,9 +2598,9 @@
       $('tdlg').close();
       toast('Reading your resume...');
       try {
-        await post('/api/profile/text', { text });
+        const profile = await post('/api/profile/text', { text });
         $('ptext').value = '';
-        toast('Resume read.');
+        readToast(profile);
       } catch (err) {
         toast(err.message, 1);
       }
@@ -2500,25 +2619,136 @@
       tick();
     }
 
+    // Edit form: plain text fields, then sections with repeatable entries
+    const EF_TEXT = [['name', 'Full name'], ['email', 'Email'], ['phone', 'Phone'], ['location', 'Location']];
+    const EF_LINES = [['skills', 'Skills (one per line)'], ['certifications', 'Certifications (one per line)'], ['links', 'Links (one per line)']];
+    const EF_SECTIONS = {
+      experience: ['Experience', 'Add a job', [['title', 'Job title'], ['company', 'Company'], ['start', 'Start'], ['end', 'End']], true],
+      projects: ['Projects', 'Add a project', [['name', 'Project name'], ['tech', 'Tools used']], true],
+      education: ['Education', 'Add education', [['degree', 'Degree'], ['school', 'School'], ['year', 'Year']], false]
+    };
+    let editing = {};
+
+    const inputField = ([key, label], value) =>
+      `<label class="field"><span>${label}</span><input type="text" data-k="${key}" value="${esc(value)}"></label>`;
+    const areaField = ([key, label], value) =>
+      `<label class="field"><span>${label}</span><textarea data-k="${key}">${esc(value)}</textarea></label>`;
+    const asLines = (v) => (Array.isArray(v) ? v : v ? [v] : []).join('\n');
+    const splitLines = (text) => text.split('\n').map((x) => x.trim()).filter(Boolean);
+
+    function entryHtml(section, item = {}, index = '') {
+      const [title, , fields, hasBullets] = EF_SECTIONS[section];
+      return `
+        <div class="ei" role="group" aria-label="${title} entry" data-i="${index}">
+          <div class="two">${fields.map((f) => inputField(f, item[f[0]])).join('')}</div>
+          ${hasBullets ? areaField(['bullets', 'What you did (one point per line)'], asLines(item.bullets)) : ''}
+          <button type="button" class="btn sm danger" onclick="this.closest('.ei').remove()">Remove</button>
+        </div>`;
+    }
+
+    function drawForm(profile) {
+      editing = profile || {};
+      $('eform').innerHTML = `
+        <div class="two">${EF_TEXT.map((f) => inputField(f, editing[f[0]])).join('')}</div>
+        ${areaField(['summary', 'Summary'], editing.summary)}
+        ${EF_LINES.map((f) => areaField(f, asLines(editing[f[0]]))).join('')}
+        ${Object.entries(EF_SECTIONS).map(([key, [title, add]]) => `
+          <section data-s="${key}">
+            <h3>${title}</h3>
+            ${(editing[key] || []).map((item, i) => entryHtml(key, item, i)).join('')}
+            <button type="button" class="btn sm" style="margin-top: 10px" onclick="addEntry('${key}', this)">${add}</button>
+          </section>`).join('')}`;
+    }
+
+    function addEntry(section, button) {
+      button.insertAdjacentHTML('beforebegin', entryHtml(section));
+      button.previousElementSibling.querySelector('input').focus();
+    }
+
+    // Starts from the saved profile, so anything the form does not show is kept
+    function readForm() {
+      const value = (box, key) => box.querySelector(`[data-k="${key}"]`).value.trim();
+      const out = { ...editing };
+      for (const [key] of [...EF_TEXT, ['summary']]) out[key] = value($('eform'), key);
+      for (const [key] of EF_LINES) out[key] = splitLines(value($('eform'), key));
+      out.skills = out.skills.flatMap((x) => x.split(/,(?![^(]*\))/)).map((x) => x.trim()).filter(Boolean); // commas work too, except inside ( )
+      for (const [section, [, , fields, hasBullets]] of Object.entries(EF_SECTIONS)) {
+        out[section] = [...$('eform').querySelectorAll(`[data-s="${section}"] .ei`)].map((box) => {
+          const item = { ...(editing[section] || [])[box.dataset.i] };
+          for (const [key] of fields) item[key] = value(box, key);
+          if (hasBullets) item.bullets = splitLines(value(box, 'bullets'));
+          return item;
+        }).filter((item) => fields.some(([key]) => item[key]) || item.bullets?.length);
+      }
+      return out;
+    }
+
     function editP() {
-      $('pjson').value = JSON.stringify(window._p, null, 2);
+      $('eadv').open = false;
+      $('eform').hidden = false;
+      drawForm(window._p);
       $('edlg').showModal();
     }
 
+    // The JSON box and the form show the same data: whichever is open is the one that gets saved
+    $('eadv').querySelector('summary').onclick = (e) => {
+      if (!$('eadv').open) {
+        $('pjson').value = JSON.stringify(readForm(), null, 2);
+        $('eform').hidden = true;
+        return;
+      }
+      try {
+        drawForm(JSON.parse($('pjson').value));
+        $('eform').hidden = false;
+      } catch (err) {
+        e.preventDefault();
+        toast('Invalid JSON: ' + err.message, 1);
+      }
+    };
+
     async function saveP() {
+      let profile;
+      try {
+        profile = $('eadv').open ? JSON.parse($('pjson').value) : readForm();
+      } catch (err) {
+        return toast('Invalid JSON: ' + err.message, 1);
+      }
+      if (!$('eadv').open && !profile.name) {
+        toast('Your name is needed', 1);
+        return $('eform').querySelector('[data-k="name"]').focus();
+      }
       try {
         await api('/api/profile', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: $('pjson').value
+          body: JSON.stringify(profile)
         });
         $('edlg').close();
         toast('Saved');
         loadP();
       } catch (err) {
-        toast('Invalid JSON: ' + err.message, 1);
+        toast(err.message, 1);
       }
     }
+
+    $('rfile').onchange = async () => {
+      const file = $('rfile').files[0];
+      $('rfile').value = '';
+      if (!file || !confirm('Restore this backup? It replaces your current jobs and resume. A copy of the current database is kept in the data folder.')) return;
+      const formData = new FormData();
+      formData.append('f', file);
+      try {
+        const res = await api('/api/restore', { method: 'POST', body: formData });
+        cache.clear();
+        $('jobs').innerHTML = '';
+        prevDone = null; // restored resumes are not "just finished"
+        toast(`Backup restored: ${plural(res.jobs, 'job')}. Your previous data is in ${res.previous}.`);
+      } catch (err) {
+        toast(err.message, 1);
+      }
+      loadP();
+      tick();
+    };
 
     /* ==========================================================================
        Search & Job Boards Management
@@ -2831,7 +3061,7 @@
           <button class="btn sm p" onclick="prev(${j.id}, this.dataset.t)" data-t="${esc(j.title)}" aria-label="Preview ${esc(j.title)}">Preview</button>
           <a class="btn sm" href="${link(j.id, 'pdf')}" aria-label="PDF for ${esc(j.title)}" title="Downloads straight away. Open Preview first and read it.">PDF</a>
           <a class="btn sm" href="${link(j.id, 'docx')}" aria-label="DOCX for ${esc(j.title)}" title="Downloads straight away. Open Preview first and read it.">DOCX</a>
-          <button class="btn sm" onclick="openFolder(${j.id})">Folder</button>
+          <button class="btn sm fold" onclick="openFolder(${j.id})">Folder</button>
           <button class="btn sm ghost" onclick="cover(${j.id})" title="Optional. One AI call.">${j.has_cover ? 'Cover letter (redo)' : 'Cover letter'}</button>
           <button class="btn sm ghost" onclick="redo(${j.id})">Rebuild</button>
         `;
@@ -2851,7 +3081,7 @@
           </div>
           <div style="min-width: 0">
             <div class="jt">${esc(j.title)}</div>
-            <div class="sub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}${j.posted ? ' · ' + esc(j.posted) : ''} · ${esc(j.site)}${j.url.startsWith('http') ? ` · <a href="${esc(j.url)}" target="_blank" rel="noopener">open</a>` : ''}</div>
+            <div class="sub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}${j.posted ? ' · ' + esc(j.posted) : ''} · ${esc(j.site)}${j.url.startsWith('http') ? ` · <a href="${esc(j.url)}" target="_blank" rel="noopener" aria-label="Open the posting: ${esc(j.title)}">open job</a>` : ''}</div>
             ${infoLine(j)}
             ${skillsChips.length ? `<div class="ch">${skillsChips.join('')}</div>` : ''}
             ${j.error && j.status !== 'skipped' ? `<div class="err">${esc(j.error)}</div>` : ''}
@@ -2958,6 +3188,8 @@
           (readyScores.length ? ` · avg match ${Math.round(readyScores.reduce((a, b) => a + b, 0) / readyScores.length)}%` : '')
         : '';
         
+      $('jump').hidden = !jobs.length;
+      $('jump').textContent = `See ${plural(list.length, 'job')}`;
       $('dlHint').hidden = !jobs.some((x) => x.status === 'done');
       
       const onboarding = $('onb');
@@ -3038,7 +3270,7 @@
        ========================================================================== */
     function prev(id, title) {
       pid = id;
-      $('dfv').hidden = true;
+      setDiff(false);
       const job = jobs.find((x) => x.id === id) || {};
       const match = sc(job);
       
@@ -3052,6 +3284,7 @@
       $('chl').innerHTML = '';
       setPrev();
       $('pdlg').showModal();
+      loadDiff().catch(() => {}); // the button is still there to try again
     }
 
     function setPrev() {
@@ -3163,8 +3396,17 @@
     async function cover(id) {
       toast('Writing cover letter...');
       try {
-        await api(`/api/jobs/${id}/cover-letter`, { method: 'POST' });
-        toast('Saved as cover_letter.md in the job folder');
+        const res = await api(`/api/jobs/${id}/cover-letter`, { method: 'POST' });
+        if (document.body.classList.contains('public')) { // a hosted user cannot open the job folder
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([res.cover], { type: 'text/plain' }));
+          a.download = 'cover_letter.txt';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+          toast('Cover letter downloaded');
+        } else {
+          toast('Saved as cover_letter.md in the job folder');
+        }
       } catch (err) {
         toast(err.message, 1);
       }
@@ -3205,6 +3447,7 @@
         addMsg('a', res.reply + (res.flag ? ' (Note: ' + res.flag + ')' : ''));
         $('pok').checked=false;
         setPrev();
+        if (!$('dfv').hidden) loadDiff().catch(() => {});
         tick();
       } catch (err) {
         waiting.remove();
@@ -3234,29 +3477,33 @@
       }
     });
 
-    async function showDiff() {
-      const box = $('dfv');
-      if (!box.hidden) {
-        box.hidden = true;
-        return;
-      }
-      try {
-        const diffData = await api(`/api/jobs/${pid}/diff`);
-        let html = '';
-        html += `<p><b>Skills</b> removed: ${diffData.skills.removed.map(esc).map((x) => `<del>${x}</del>`).join(' ') || 'none'}</p>`;
-        for (const key of ['experience', 'projects']) {
-          for (const item of diffData[key]) {
-            html += `<p><b>${esc(item.name)}</b>${item.dropped ? ' <del>dropped</del>' : ''}</p><ul>` +
-              item.bullets.map((b) => `<li>${b.state === 'same' ? esc(b.text) : b.state === 'reworded' ? `<ins>${esc(b.text)}</ins> <span class="mut">(was: ${esc(b.was)})</span>` : `<ins>NEW? ${esc(b.text)}</ins>`}</li>`).join('') +
-              item.removed_bullets.map((b) => `<li><del>${esc(b)}</del></li>`).join('') +
-              '</ul>';
-          }
+    async function loadDiff() {
+      const id = pid;
+      const diffData = await api(`/api/jobs/${id}/diff`);
+      if (id !== pid) return; // another preview was opened meanwhile
+      const { was, now } = diffData.summary;
+      let html = was === now ? '' : `<p><b>Summary</b> <ins>${esc(now || 'removed')}</ins>${was ? ` <span class="mut">(was: ${esc(was)})</span>` : ''}</p>`;
+      html += `<p><b>Skills</b> removed: ${diffData.skills.removed.map((x) => `<del>${esc(x)}</del>`).join(' ') || 'none'}</p>`;
+      for (const key of ['experience', 'projects']) {
+        for (const item of diffData[key]) {
+          html += `<p><b>${esc(item.name)}</b>${item.dropped ? ' <del>dropped</del>' : ''}</p><ul>` +
+            item.bullets.map((b) => `<li>${b.state === 'same' ? esc(b.text) : b.state === 'reworded' ? `<ins>${esc(b.text)}</ins> <span class="mut">(was: ${esc(b.was)})</span>` : `<ins>NEW? ${esc(b.text)}</ins>`}</li>`).join('') +
+            item.removed_bullets.map((b) => `<li><del>${esc(b)}</del></li>`).join('') +
+            '</ul>';
         }
-        box.innerHTML = html;
-        box.hidden = false;
-      } catch (err) {
-        toast(err.message, 1);
       }
+      $('dfv').innerHTML = html;
+      setDiff(true);
+    }
+
+    function setDiff(open) {
+      $('dfv').hidden = !open;
+      $('chg').setAttribute('aria-expanded', open);
+    }
+
+    function showDiff() {
+      if (!$('dfv').hidden) return setDiff(false);
+      loadDiff().catch((err) => toast(err.message, 1));
     }
 
     async function openIssues() {
@@ -3276,7 +3523,9 @@
     /* ==========================================================================
        Polling & Lifecycle
        ========================================================================== */
+    let offline = false;
     async function tick() {
+      let answered = false;
       try {
         const [statusRes, jobsRes, issuesRes] = await Promise.all([
           api('/api/status'),
@@ -3284,6 +3533,11 @@
           api('/api/issues')
         ]);
         
+        answered = true;
+        if (offline) {
+          offline = false;
+          loadP().catch(() => {});
+        }
         jobs = jobsRes;
         fillSites();
         const nowDone = new Set(jobsRes.filter((x) => x.status === 'done').map((x) => x.id));
@@ -3348,6 +3602,10 @@
         
         draw();
       } catch (err) {
+        if (answered) throw err; // a bug in this page, not a lost connection: show it in the console
+        offline = busyNow = true; // keep trying every 3 seconds
+        $('prog').hidden = true;
+        $('st').textContent = 'Cannot reach Resumeit. Is it still running? Trying again...';
       } finally {
         $('skel').hidden = true;
         clearTimeout(pollTimer);

@@ -19,7 +19,7 @@ A local, single-user tool that finds jobs across top boards and generates a **ta
 - **Upload Once**: Upload a resume in PDF, DOCX, TXT, or pasted text. It is automatically parsed into a structured, editable profile.
 - **Multi-Board Search**: Search LinkedIn, Indeed, Naukri, Glassdoor, and Google via [JobSpy](https://github.com/speedyapply/JobSpy), or paste a job link/description directly.
 - **Zero-AI Skill Matching**: Every job card instantly displays matched skills, salary, work mode, job type, posting age, and flags (night shift, bond, seniority, clearance) *without consuming any AI quota*.
-- **Tailored Resumes (7 ATS Templates)**: Choose from Classic, Modern, Compact, Minimal, Executive, Tech, or Elegant templates with instant PDF & DOCX export.
+- **Tailored Resumes (12 Templates)**: Pick from a visual gallery: Classic, Modern, Compact, Minimal, Executive, Tech, Elegant, Sidebar, Two column, Scholar, Timeline or Slate with instant PDF & DOCX export.
 - **Truth Guard**: Algorithmic verification prevents AI hallucinations. Any fabricated skill, title, company, or metric is automatically rejected, and so is a bigger claim than your resume makes ("contributed" turned into "led", inflated years, tools you never listed).
 - **Strict 1-Page Guarantee**: Headless browser renders and page-counts each PDF, automatically scaling typography and trimming non-essential lines to maintain an exact 1-page fit (or comfortable 2-page fit if selected).
 - **"What Changed" Diff**: Side-by-side diff highlights every reworded bullet, dropped line, and emphasized skill before sending.

@@ -1880,9 +1880,35 @@
       main, .wrap { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
     }
 
-    /* AI Resume Builder: its own screen at #builder */
-    .page.builder, body.in-builder .page, body.in-builder #jump { display: none; }
-    body.in-builder .page.builder { display: grid; }
+    /* Screens: jobs (default), #builder, #templates */
+    .page.builder, .page.tpls, body:not([data-view="jobs"]) .page, body:not([data-view="jobs"]) #jump { display: none; }
+    body[data-view="builder"] .page.builder { display: grid; }
+    body[data-view="templates"] .page.tpls { display: block; }
+    .page { animation: view-in .18s ease-out; }
+    @keyframes view-in { from { opacity: 0; transform: translateY(4px); } }
+
+    /* Template picker: each card is the real template, drawn small */
+    .page > * { min-width: 0; }
+    .tshead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+    .tshead h2 { margin: 0; font-size: 18px; }
+    .tsec { margin-bottom: 22px; }
+    .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; }
+    .tgrid.strip { display: flex; overflow-x: auto; scroll-snap-type: x proximity; padding: 4px 2px 12px; margin-bottom: 8px; }
+    .strip .tcard { flex: 0 0 118px; scroll-snap-align: start; }
+    .tcard { display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+    .tpaper { display: block; position: relative; aspect-ratio: 210 / 297; overflow: hidden; container-type: inline-size; background: #fff; border: 1px solid var(--line2); border-radius: 6px; box-shadow: var(--shadow-sm); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+    .tpaper iframe { position: absolute; top: 0; left: 0; width: 794px; height: 1123px; border: 0; border-radius: 0; box-shadow: none; transform-origin: 0 0; transform: scale(calc(100cqw / 794px)); pointer-events: none; }
+    .tcard:hover .tpaper { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+    .tcard[aria-pressed="true"] .tpaper { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+    .tcard b { font-size: 13px; }
+    .tcard small { color: var(--mut); font-size: 11.5px; line-height: 1.35; }
+    .strip .tcard small { display: none; }
+
+    .foot { max-width: 1380px; margin: 0 auto; padding: 20px 24px 32px; border-top: 1px solid var(--line); color: var(--mut); font-size: 13px; }
+    .foot nav { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+    .foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--fg); text-decoration: none; }
+    .foot a:hover, .foot a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
+    .foot p { margin: 8px 0 0; }
     .prem svg { color: #d97706; }
     .prem[aria-current="page"] { border-color: #d97706; }
     .bcard { display: block; text-decoration: none; color: var(--fg); }
@@ -1918,18 +1944,23 @@
         </button>
 
         <select id="tpl" class="btn sm" aria-label="Resume template" title="Resume template used for PDFs">
-          <option value="classic">Template: Classic</option>
-          <option value="modern">Template: Modern</option>
-          <option value="compact">Template: Compact</option>
-          <option value="minimal">Template: Minimal</option>
-          <option value="executive">Template: Executive</option>
-          <option value="tech">Template: Tech</option>
-          <option value="elegant">Template: Elegant</option>
+          <option value="classic">Classic</option>
+          <option value="modern">Modern</option>
+          <option value="compact">Compact</option>
+          <option value="minimal">Minimal</option>
+          <option value="executive">Executive</option>
+          <option value="tech">Tech</option>
+          <option value="elegant">Elegant</option>
+          <option value="sidebar">Sidebar</option>
+          <option value="duo">Two column</option>
+          <option value="scholar">Scholar</option>
+          <option value="timeline">Timeline</option>
+          <option value="slate">Slate</option>
         </select>
 
         <select id="pg" class="btn sm" aria-label="Resume length" title="Resume length" onchange="post('/api/pages', { p: this.value }).catch(() => {})">
-          <option value="auto">Length: 1 page (2 if needed)</option>
-          <option value="one">Length: always 1 page</option>
+          <option value="auto">1–2 pages</option>
+          <option value="one">1 page only</option>
         </select>
 
         <details class="menu" id="moreM">
@@ -2159,6 +2190,14 @@
         </div>
       </div>
       
+      <section class="tsec" aria-labelledby="tsT">
+        <div class="tshead">
+          <h2 id="tsT">Choose a template</h2>
+          <a class="btn sm" href="#templates"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> See all</a>
+        </div>
+        <div class="tgrid strip" data-gallery></div>
+      </section>
+
       <!-- Feed Header -->
       <div class="head">
         <h2>Jobs</h2>
@@ -2219,7 +2258,7 @@
   <div class="page builder" id="builder">
     <section class="side" aria-labelledby="bT">
       <div class="sec">
-        <a class="btn sm" href="#">Back to jobs</a>
+        <a class="btn sm" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg> Back to jobs</a>
       </div>
       <div class="sec">
         <h2 class="lbl prem" id="bT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 11H5L3 7zM5 21h14"/></svg> AI Resume Builder</h2>
@@ -2233,7 +2272,7 @@
           <label class="field" style="margin-top: 12px"><span>What should the AI do?</span>
             <textarea id="binstr" rows="4" maxlength="2000" placeholder="e.g. Make it for accounts jobs, shorten the summary, add Tally to my skills"></textarea>
           </label>
-          <button class="btn p full" id="bgo" type="submit" title="Uses AI calls">Make my resume</button>
+          <button class="btn p full" id="bgo" type="submit" title="Uses AI calls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16v5M16.5 18.5h5"/></svg> <span id="bgoT">Make my resume</span></button>
         </form>
       </div>
     </section>
@@ -2243,6 +2282,7 @@
         <h2 id="bP">Your new resume</h2>
         <p id="breply" aria-live="polite"></p>
       </div>
+      <div class="tgrid strip" data-gallery="builder" aria-label="Choose a template"></div>
       <div class="empty" id="bempty">Nothing made yet. Drop a resume or press Make my resume.</div>
       <div id="bout" hidden>
         <label class="check ack">
@@ -2250,15 +2290,38 @@
           <span>I have read this resume and checked it is true<small>PDF and DOCX stay locked until you tick this.</small></span>
         </label>
         <div class="bacts">
-          <button class="btn p" type="button" onclick="saveB()" title="Job matching and new resumes will use this one">Save as my resume</button>
-          <a class="btn" id="bpdf" role="link" tabindex="0">PDF</a>
-          <a class="btn" id="bdoc" role="link" tabindex="0">DOCX</a>
-          <button class="btn ghost danger" type="button" onclick="clearB()">Start over</button>
+          <button class="btn p" type="button" onclick="saveB()" title="Job matching and new resumes will use this one"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg> Save as my resume</button>
+          <a class="btn" id="bpdf" role="link" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> PDF</a>
+          <a class="btn" id="bdoc" role="link" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> DOCX</a>
+          <button class="btn ghost danger" type="button" onclick="clearB()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg> Start over</button>
         </div>
         <iframe id="bf" title="New resume preview"></iframe>
       </div>
     </section>
   </div>
+
+  <!-- Templates page (#templates) -->
+  <div class="page tpls">
+    <section aria-labelledby="tpT">
+      <div class="tshead">
+        <h2 id="tpT">Resume templates</h2>
+        <a class="btn sm" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg> Back to jobs</a>
+      </div>
+      <p class="help">Pick one and it is used for every PDF. Previews show your own resume once you upload it. Word (DOCX) files keep one plain layout.</p>
+      <div class="tgrid" data-gallery></div>
+    </section>
+  </div>
+
+  <footer class="foot">
+    <nav aria-label="Pages">
+      <a href="#" data-view="jobs">Jobs</a>
+      <a href="#templates" data-view="templates">Templates</a>
+      <a href="#builder" data-view="builder">AI Resume Builder</a>
+      <a href="/about">About</a>
+      <a href="https://github.com/Himanshusingh204/Resumeit" rel="noopener" target="_blank">Source code</a>
+    </nav>
+    <p>Resumeit never applies to a job for you.</p>
+  </footer>
 
   <!-- Dialog 1: Resume Preview & Verification Modal -->
   <dialog id="pdlg" aria-labelledby="pt">
@@ -2272,6 +2335,11 @@
         <option value="executive">Executive</option>
         <option value="tech">Tech</option>
         <option value="elegant">Elegant</option>
+        <option value="sidebar">Sidebar</option>
+        <option value="duo">Two column</option>
+        <option value="scholar">Scholar</option>
+        <option value="timeline">Timeline</option>
+        <option value="slate">Slate</option>
       </select>
       <a class="btn sm p" id="ppdf" role="link" tabindex="0" aria-disabled="true">
         <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -2566,6 +2634,7 @@
       cache.clear();
       $('jobs').innerHTML = '';
       draw();
+      drawG();
       if (location.hash === '#builder') loadB();
     };
 
@@ -2628,6 +2697,8 @@
       
       $('dropT').textContent = profOk ? 'Replace with another file' : 'Drop your resume here';
       window._p = profile;
+      gv++;
+      drawG();
       if (location.hash === '#builder') loadB(); // a changed resume or template shows there too
     }
 
@@ -2648,7 +2719,7 @@
       $('bout').hidden = !has;
       $('bempty').hidden = has;
       $('breply').textContent = has ? draft.reply || '' : '';
-      $('bgo').textContent = has ? 'Update it' : 'Make my resume';
+      $('bgoT').textContent = has ? 'Update it' : 'Make my resume';
       if (!has) return;
       const t = encodeURIComponent(TPL);
       $('bf').src = `/api/builder/resume.html?t=${t}&v=${Date.now()}`;
@@ -2682,9 +2753,11 @@
       form.append('message', $('binstr').value);
       if (bPicked) form.append('f', bPicked);
       $('bgo').disabled = true;
-      $('bgo').textContent = 'Working... up to a minute';
+      $('bgoT').textContent = 'Working... up to a minute';
       try {
         drawB(await api('/api/builder', { method: 'POST', body: form }));
+        gv++;
+        drawG();
         $('binstr').value = '';
         pickB(null);
       } catch (err) {
@@ -2692,6 +2765,7 @@
         loadB();
       }
       $('bgo').disabled = false;
+      if ($('bgoT').textContent.startsWith('Working')) $('bgoT').textContent = 'Make my resume';
       return false;
     }
 
@@ -2714,15 +2788,56 @@
       loadB();
     }
 
-    function route() {
-      const on = location.hash === '#builder';
-      document.body.classList.toggle('in-builder', on);
-      if (on) $('bnav').setAttribute('aria-current', 'page');
-      else $('bnav').removeAttribute('aria-current');
-      if (on) {
-        scrollTo(0, 0);
-        loadB();
+    /* Template picker */
+    const TNOTES = {
+      classic: 'Serif, centred. Safest for job portals.', modern: 'Navy accent, roomy.', compact: 'Fits the most on a page.',
+      minimal: 'Plain, lots of space.', executive: 'Dark name band.', tech: 'Code-style headings.', elegant: 'Small caps, double rule.',
+      sidebar: 'Side column. Some portals read columns badly.', duo: 'Two columns. Some portals read columns badly.',
+      scholar: 'Dates in the margin.', timeline: 'A line joins your roles.', slate: 'Teal bar headings.'
+    };
+    let gv = 0; // bumped when the resume changes, so the previews reload
+
+    function drawG() {
+      for (const box of document.querySelectorAll('[data-gallery]')) {
+        if (!box.offsetParent) continue; // hidden screens load their previews when opened
+        const src = (t) => `/api/templates/preview?t=${t}&builder=${box.dataset.gallery === 'builder'}&v=${gv}`;
+        if (!box.children.length) {
+          box.innerHTML = [...$('tpl').options].map((o) => `
+            <button type="button" class="tcard" data-t="${o.value}">
+              <span class="tpaper" aria-hidden="true"><iframe tabindex="-1" title="" loading="lazy"></iframe></span>
+              <b>${esc(o.text.replace(' template', ''))}</b><small>${esc(TNOTES[o.value])}</small>
+            </button>`).join('');
+          box.onclick = (e) => {
+            const card = e.target.closest('.tcard');
+            if (card) pickT(card.dataset.t);
+          };
+        }
+        for (const card of box.children) {
+          card.setAttribute('aria-pressed', card.dataset.t === TPL);
+          const frame = card.querySelector('iframe');
+          if (frame.dataset.s !== src(card.dataset.t)) frame.src = frame.dataset.s = src(card.dataset.t);
+        }
       }
+    }
+
+    function pickT(t) {
+      $('tpl').value = t;
+      $('tpl').onchange();
+    }
+
+    function route() {
+      const view = { '#builder': 'builder', '#templates': 'templates' }[location.hash] || 'jobs';
+      const changed = document.body.dataset.view !== view;
+      document.body.dataset.view = view;
+      if (view === 'builder') $('bnav').setAttribute('aria-current', 'page');
+      else $('bnav').removeAttribute('aria-current');
+      for (const a of document.querySelectorAll('.foot [data-view]')) {
+        if (a.dataset.view === view) a.setAttribute('aria-current', 'page');
+        else a.removeAttribute('aria-current');
+      }
+      if (changed) scrollTo(0, 0);
+      if (view === 'builder') loadB();
+      drawG();
     }
     addEventListener('hashchange', route);
 
@@ -3349,7 +3464,7 @@
       const readyScores = jobs.filter((x) => x.status === 'done').map((x) => sc(x).score).filter((v) => v != null);
       
       $('sum').textContent = jobs.length
-        ? `${jobs.length} jobs${list.length < jobs.length ? ` (${list.length} shown)` : ''} · ${countGroup('done')} ready · ${countGroup('new')} not built` +
+        ? `${plural(jobs.length, 'job')}${list.length < jobs.length ? ` (${list.length} shown)` : ''} · ${countGroup('done')} ready · ${countGroup('new')} not built` +
           (readyScores.length ? ` · avg match ${Math.round(readyScores.reduce((a, b) => a + b, 0) / readyScores.length)}%` : '')
         : '';
         
@@ -3787,7 +3902,6 @@
     
     // Initial load: Profile first, then tick
     loadFilters();
-    document.body.classList.toggle('in-builder', location.hash === '#builder');
     route();
     loadP().catch(() => {}).finally(tick);
   </script>

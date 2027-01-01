@@ -89,7 +89,7 @@ warning `#fbbf24 / #3a1d05 / #78350f`, error `#f87171 / #3b0d0c / #7f1d1d`, info
 - **Loading:** skeleton rows; progress bar while scraping/building.
 
 ### 5.2 Resume preview dialog
-Header: title, **template select** (Classic, Modern, Compact, Minimal, Executive, Tech, Elegant), PDF and DOCX buttons
+Header: title, **template select** (12, also picked from a thumbnail gallery; `#templates` page; footer links every page), PDF and DOCX buttons
 (**locked until the user ticks** "I have read this resume and checked it is true"), close. Body: match summary,
 "What changed" diff (open by default), live resume iframe preview, and a **chat box** ("Customize with chat") for edits in plain language.
 
@@ -114,7 +114,7 @@ On phones every dialog fills the screen, with the title and Close button in the 
 ## 7. Things a redesign may change / must keep
 **May change:** visual style, spacing, icons, card arrangement, onboarding flow, illustrations, micro-animation.
 **Must keep:** the features and rules above, light + dark, mobile-first behavior, plain-language copy,
-the 7 resume templates, and the accessibility points in section 2.
+the 12 resume templates, and the accessibility points in section 2.
 
 ## 8. Reference
 - Current implementation: `static/index.html` (single file: HTML + CSS + vanilla JS, no framework).

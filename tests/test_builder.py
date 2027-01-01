@@ -131,3 +131,18 @@ def test_search_engines_get_a_public_page_and_never_the_app(monkeypatch):
     assert "https://x.onrender.com/about" in client.get("/sitemap.xml").text
     assert client.get("/llms.txt").status_code == 200
     assert client.get("/").status_code == 401
+
+
+def test_two_column_templates_keep_every_section_and_read_work_first():
+    from app import resume
+    for t in resume.COLUMNS:
+        html = resume.render_html(resume.SAMPLE, t)
+        assert "class=cols" in html
+        order = [html.index(f"<h2>{h}</h2>") for h in ("Summary", "Experience", "Projects", "Skills", "Education", "Certifications")]
+        assert order == sorted(order)
+
+
+def test_template_preview_uses_your_resume_or_a_made_up_one():
+    assert "Asha Verma" in client.get("/api/templates/preview?t=duo").text
+    db.kv_set("profile", PROFILE)
+    assert "Rahul Sen" in client.get("/api/templates/preview?t=duo").text

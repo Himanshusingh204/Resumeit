@@ -376,11 +376,12 @@ def test_mcp_search_uses_no_ai(profile, monkeypatch):
     assert "2 new jobs" in out["message"]
 
 
-def test_seven_templates_each_render_and_are_selectable():
-    assert set(resume.TEMPLATES) == {"classic", "modern", "compact", "minimal", "executive", "tech", "elegant"}
+def test_all_templates_each_render_and_are_selectable():
+    assert set(resume.TEMPLATES) == {"classic", "modern", "compact", "minimal", "executive", "tech", "elegant",
+                                     "sidebar", "duo", "scholar", "timeline", "slate"}
     assert set(resume.TEMPLATES) <= set(resume.BASE_PT)  # one-page guard knows each template's type size
     styles = {resume.render_html(PROFILE, t).split("<style>")[1] for t in resume.TEMPLATES}
-    assert len(styles) == 7
+    assert len(styles) == len(resume.TEMPLATES)
     for t in resume.TEMPLATES:
         assert client.post("/api/template", json={"t": t}).status_code == 200
     html = open(Path(__file__).resolve().parent.parent / "static" / "index.html", encoding="utf-8").read()

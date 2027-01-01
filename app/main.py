@@ -250,6 +250,13 @@ class Pages(BaseModel):
     p: str
 
 
+@app.get("/api/templates/preview")
+def template_preview(t: str = "classic", builder: bool = False):
+    """A template filled with your own resume (the builder draft if asked), or a made-up one before you upload."""
+    r = (_draft().get("resume") if builder else None) or db.kv_get("profile")
+    return HTMLResponse(resume.render_html(r if not resume.profile_problem(r) else resume.SAMPLE, t))
+
+
 @app.post("/api/pages")
 def set_pages(b: Pages):
     if b.p not in ("auto", "one"):

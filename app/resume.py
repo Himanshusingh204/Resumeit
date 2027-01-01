@@ -354,7 +354,48 @@ header{border-bottom:2px solid #0b6b4d;padding-bottom:8px}h2{font:700 9.5pt Cons
 header{text-align:center;border-bottom:3px double #444;padding-bottom:8px}h1{font-size:24pt;font-weight:400;letter-spacing:.08em;font-variant:small-caps}.c{color:#555;font-size:9.5pt;margin-top:4px}
 h2{font-size:11pt;font-variant:small-caps;letter-spacing:.1em;font-weight:700;color:#333;margin:15px 0 5px;border-bottom:1px solid #bbb}
 .t{font-weight:700}.d{font-style:italic;color:#555}.sub{font-style:italic;color:#555}""",
+    # the next five are our own takes on layouts popular in LaTeX CV galleries
+    # dark name band, grey left column for skills and education
+    "sidebar": """body{font:9.5pt/1.45 'Segoe UI',Helvetica,Arial,sans-serif;color:#222}
+header{background:#3d3d3d;color:#fff;margin:-26px -30px 0;padding:24px 30px;text-align:center}h1{font-size:25pt;font-weight:300}.c{color:#ddd;font-size:9pt;margin-top:4px}
+.cols{display:grid;grid-template-columns:28% minmax(0,1fr);gap:18px}.main{grid-column:2;grid-row:1}.side{grid-column:1;grid-row:1;background:#ebebeb;margin-left:-30px;padding:2px 12px 14px 30px}
+h2{font-size:10pt;font-variant:small-caps;letter-spacing:.06em;font-size:12pt;border-bottom:1px solid #555;margin:14px 0 6px}.side h2{color:#0b6f94;border-color:#0b6f94}
+.side .row{display:block}.side .d{display:block}.t{font-weight:700}.d{color:#666;font-size:8.5pt}.sub{color:#555}""",
+    # two columns, wine-red headings over a warm rule
+    "duo": """body{font:9.5pt/1.45 Calibri,'Segoe UI',Arial,sans-serif;color:#333}
+h1{font-size:24pt;text-transform:uppercase;color:#111}.c{color:#7a1f2b;font-size:9pt;margin-top:3px}
+.cols{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:22px}
+h2{font:700 11.5pt Georgia,serif;text-transform:uppercase;color:#7a1f2b;border-bottom:3px solid #d8c38a;margin:15px 0 6px;padding-bottom:2px}
+.side .row{display:block}.side .d{display:block}.t{font-weight:700}.sub{color:#7a1f2b;font-weight:600}.d{color:#666;font-size:8.5pt}""",
+    # academic: dates in a left margin, red markers
+    "scholar": """body{font:10.5pt/1.4 'Palatino Linotype',Palatino,Georgia,serif;color:#1c1c1c}
+h1{font:700 20pt 'Segoe UI',Arial,sans-serif}.c{color:#444;font-size:9pt;margin-top:3px}
+h2{font:700 11.5pt 'Segoe UI',Arial,sans-serif;border-bottom:2px solid #c9cf9a;margin:16px 0 7px;padding-bottom:2px}
+.item{position:relative;padding-left:104px}.row{display:block}.row .d{position:absolute;left:0;top:0;width:92px;white-space:normal;font-size:9pt;color:#444}
+.t{font-weight:700}.sub{color:#444}li::marker{color:#8c1334}""",
+    # a line down the left ties the roles together
+    "timeline": """body{font:10pt/1.45 'Segoe UI',Helvetica,Arial,sans-serif;color:#1f2430}
+h1{font-size:24pt;font-weight:700;color:#14365c}.c{color:#5b6473;font-size:9pt;margin-top:3px}
+h2{font-size:10.5pt;color:#14365c;margin:17px 0 7px;font-weight:700}
+.item{border-left:2px solid #b9c7da;padding-left:14px;position:relative}.item:before{content:"";position:absolute;left:-5px;top:5px;width:8px;height:8px;border-radius:50%;background:#14365c}
+.t{font-weight:700}.sub{color:#5b6473}.d{color:#14365c;font-size:9pt;font-weight:600}""",
+    # teal bar beside each heading
+    "slate": """body{font:10pt/1.45 Helvetica,Arial,sans-serif;color:#23272b}
+header{border-left:8px solid #0f766e;padding-left:14px}h1{font-size:23pt;font-weight:700}.c{color:#555;font-size:9pt;margin-top:3px}
+h2{font-size:10.5pt;border-left:4px solid #0f766e;padding-left:8px;margin:16px 0 6px;color:#0f766e}
+.t{font-weight:700}.sub{color:#555}.d{color:#555;font-size:9pt}li::marker{color:#0f766e}""",
 }
+COLUMNS = ("sidebar", "duo")  # these put skills, education and certificates in their own column
+
+SAMPLE = {"name": "Asha Verma", "email": "asha@example.com", "phone": "+91 98765 43210", "location": "Pune", "links": [],
+          "summary": "Accounts executive with three years in GST filing, reconciliation and monthly closing.",
+          "skills": ["Tally Prime", "GST", "TDS", "Excel", "Bank Reconciliation", "SAP FICO"],
+          "experience": [{"title": "Accounts Executive", "company": "Northwind Traders", "start": "2023", "end": "Present",
+                          "bullets": ["Filed monthly GST returns for two entities", "Reconciled 40 vendor ledgers each month"]},
+                         {"title": "Accounts Assistant", "company": "Lotus Foods", "start": "2021", "end": "2023",
+                          "bullets": ["Prepared bank reconciliation statements", "Maintained purchase and sales registers"]}],
+          "projects": [{"name": "Invoice tracker", "tech": "Excel", "bullets": ["Built a sheet that flags overdue invoices"]}],
+          "education": [{"degree": "B.Com", "school": "Pune University", "year": "2021"}], "certifications": ["GST Practitioner course"]}
 
 
 _BAD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]|[%s-%s%s%s]" % tuple(map(chr, (0xD800, 0xDFFF, 0xFFFE, 0xFFFF))))  # PDFs leave these behind; they break DOCX/XML and UTF-8 files
@@ -415,9 +456,12 @@ def render_html(r, template="classic", scale=1.0):
     proj = ("<h2>Projects</h2>" + "".join(_item(x.get("name"), x.get("tech"), "", x) for x in r["projects"])) if r.get("projects") else ""
     edu = ("<h2>Education</h2>" + "".join(_item(x.get("degree"), x.get("school"), x.get("year")) for x in r["education"])) if r.get("education") else ""
     # a fresher with no experience leads with education, the way recruiters expect
-    o += [exp, proj, edu] if r.get("experience") else [edu, proj]
-    if r.get("certifications"):
-        o.append(f"<h2>Certifications</h2><p>{_e('; '.join(r['certifications']))}</p>")
+    certs = f"<h2>Certifications</h2><p>{_e('; '.join(r['certifications']))}</p>" if r.get("certifications") else ""
+    if template in COLUMNS:  # main column first in the file, so text extraction reads summary and work before the side list
+        skills = o.pop() if r.get("skills") else ""
+        o = [o[0], "<div class=cols><div class=main>", *o[1:], exp, proj, "</div><div class=side>", skills, edu, certs, "</div></div>"]
+    else:
+        o += ([exp, proj, edu] if r.get("experience") else [edu, proj]) + [certs]
     return (f"<!doctype html><meta charset=utf-8><title>{_e(r.get('name'))} - Resume</title>"
             f"<style>{css}</style>" + "".join(o))
 
@@ -554,7 +598,8 @@ def render_pdf(r, template="classic", scale=1.0):
 
 
 # ---------------------------------------------------------------- one page (rule 1.3)
-BASE_PT = {"classic": 10.5, "modern": 10.0, "compact": 9.5, "minimal": 10.0, "executive": 10.0, "tech": 9.5, "elegant": 10.5}
+BASE_PT = {"classic": 10.5, "modern": 10.0, "compact": 9.5, "minimal": 10.0, "executive": 10.0, "tech": 9.5, "elegant": 10.5,
+           "sidebar": 9.5, "duo": 9.5, "scholar": 10.5, "timeline": 10.0, "slate": 10.0}
 MIN_PT = 9.0  # never shrink body text below this
 
 

@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app import ai, db, keepalive, main
+from app import ai, db, keepalive, main, resume
 from conftest import PROFILE
 
 client = TestClient(main.app)
@@ -46,8 +46,8 @@ def test_without_a_file_it_works_on_the_saved_resume_and_then_on_the_draft(monke
     assert "Developer who built REST APIs" in seen[0] and "shorter please" in seen[0]
 
 
-def test_needs_some_resume_to_start_from():
-    assert make("make me a resume").status_code == 400
+def test_needs_a_resume_or_some_text_to_start_from():
+    assert make("").status_code == 400
 
 
 def test_invented_facts_are_rejected_and_the_old_draft_stays(monkeypatch):
@@ -146,3 +146,95 @@ def test_template_preview_uses_your_resume_or_a_made_up_one():
     assert "Asha Verma" in client.get("/api/templates/preview?t=duo").text
     db.kv_set("profile", PROFILE)
     assert "Rahul Sen" in client.get("/api/templates/preview?t=duo").text
+
+
+TYPED = "I am Rahul Sen, r@x.com. I worked as Developer at Acme from January 2021 to 2024 and built REST APIs. B.Com from Pune University 2020."
+SCRATCH = {"name": "Rahul Sen", "email": "r@x.com",
+           "experience": [{"company": "Acme", "title": "Developer", "start": "Jan 2021", "end": "2024", "bullets": ["Built REST APIs"]}],
+           "education": [{"school": "Pune University", "degree": "B.Com", "year": "2020"}]}
+
+
+def test_writes_a_resume_from_typed_text_alone(monkeypatch):
+    monkeypatch.setattr(ai, "complete_json", reply_with(SCRATCH))
+    r = make(TYPED)
+    assert r.status_code == 200, r.json()
+    assert r.json()["resume"]["experience"][0]["company"] == "Acme"
+    assert make("shorter please").status_code == 200  # typed facts still count on the next turn
+
+
+def test_a_job_typed_in_the_message_can_be_added_to_the_saved_resume(monkeypatch):
+    db.kv_set("profile", PROFILE)
+    r = copy.deepcopy(PROFILE)
+    r["experience"].insert(0, {"company": "Zeta Labs", "title": "Engineer", "start": "2025", "end": "Present", "bullets": ["Built REST APIs"]})
+    monkeypatch.setattr(ai, "complete_json", reply_with(r))
+    assert make("I now work as Engineer at Zeta Labs since 2025, I build REST APIs").status_code == 200
+
+
+def test_from_scratch_still_rejects_what_was_never_typed(monkeypatch):
+    fake = copy.deepcopy(SCRATCH)
+    fake["experience"][0]["company"] = "Google"
+    monkeypatch.setattr(ai, "complete_json", reply_with(fake))
+    assert make(TYPED).status_code == 422
+
+
+def test_start_from_a_blank_page_ignores_the_saved_resume(monkeypatch):
+    db.kv_set("profile", PROFILE)
+    seen = []
+    monkeypatch.setattr(ai, "complete_json", reply_with(SCRATCH, seen))
+    assert client.post("/api/builder", data={"message": TYPED, "start": "scratch"}).status_code == 200
+    assert "Python" not in seen[0]
+
+
+def test_a_long_pasted_resume_is_not_cut_off(monkeypatch):
+    seen = []
+    monkeypatch.setattr(ai, "complete_json", reply_with(SCRATCH, seen))
+    make(TYPED + " filler" * 600 + " LASTWORD")
+    assert "LASTWORD" in seen[0]
+
+
+def test_filling_the_form_by_hand_needs_no_ai():
+    r = client.put("/api/builder", json={"name": "Rahul Sen", "skills": "Tally, GST", "languages": ["Hindi"]})
+    assert r.status_code == 200 and r.json()["resume"]["skills"] == ["Tally", "GST"]
+    assert client.post("/api/builder/save").status_code == 200
+    assert db.kv_get("profile")["languages"] == ["Hindi"]
+
+
+def test_languages_and_achievements_print_and_cannot_be_invented(monkeypatch):
+    html = resume.render_html({**PROFILE, "languages": ["Hindi"], "achievements": ["Won a hackathon"]})
+    assert "Hindi" in html and "Won a hackathon" in html
+    db.kv_set("profile", PROFILE)
+    monkeypatch.setattr(ai, "complete_json", reply_with({**PROFILE, "languages": ["French"]}))
+    assert make("make it neat").status_code == 422
+
+
+@pytest.mark.parametrize("name", list(resume.TEMPLATES))
+def test_every_template_takes_an_accent_colour(name):
+    assert "#123456" in resume.render_html(PROFILE, f"{name}@123456")
+    assert "#123456" not in resume.render_html(PROFILE, name)
+
+
+def test_resume_check_scores_and_names_missing_job_keywords():
+    db.kv_set("profile", PROFILE)
+    r = client.post("/api/resume/check", json={"job": "Need Python, Docker and Tally"}).json()
+    assert 0 < r["score"] < 100 and r["tips"]
+    assert "Python" in r["matched"] and {"Docker", "Tally"} <= set(r["missing"])
+
+
+GROUPED = {**PROFILE, "skill_groups": [{"name": "Backend", "items": ["Python", "Cobol"]}],
+           "projects": [{"name": "Shop", "tech": "Python", "about": "A booking site", "bullets": []}],
+           "education": [{"school": "Pune University", "degree": "BCA", "year": "2023 - 2026", "grade": "75%"}]}
+
+
+def test_skill_headings_project_line_and_percentage_print():
+    html = resume.render_html(GROUPED)
+    assert "Backend" in html and "A booking site" in html and "75%" in html
+    assert "Cobol" not in html  # a heading only lists skills the resume has
+    assert "SQL" in html  # skills under no heading are still printed
+
+
+def test_ai_cannot_change_a_percentage(monkeypatch):
+    db.kv_set("profile", GROUPED)
+    r = copy.deepcopy(GROUPED)
+    r["education"][0]["grade"] = "95%"
+    monkeypatch.setattr(ai, "complete_json", reply_with(r))
+    assert make("improve it").status_code == 422

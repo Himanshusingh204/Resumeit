@@ -1880,6 +1880,21 @@
       main, .wrap { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
     }
 
+    #bstart { border: 0; padding: 0; margin: 0 0 12px; }
+    .byou { margin: 20px 0 4px; }
+    #bdet .field { margin-top: 8px; }
+    #bdet .two { display: block; }
+    #bstart label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+    .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .quick .chip { min-height: 44px; cursor: pointer; font: inherit; }
+    .accents { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; }
+    .accents .dot { width: 44px; height: 44px; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+    .accents .dot::before { content: ""; width: 24px; height: 24px; border-radius: 50%; background: var(--c); border: 1px solid currentColor; }
+    .accents .dot[aria-pressed="true"]::before { outline: 3px solid currentColor; outline-offset: 2px; }
+    .rcheck { margin: 12px 0; }
+    .rcheck summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+    .rcheck .score { font-size: 28px; font-weight: 700; margin: 10px 0 4px; }
+
     /* Screens: jobs (default), #builder, #templates */
     .page.builder, .page.tpls, body:not([data-view="jobs"]) .page, body:not([data-view="jobs"]) #jump { display: none; }
     body[data-view="builder"] .page.builder { display: grid; }
@@ -2195,6 +2210,7 @@
           <h2 id="tsT">Choose a template</h2>
           <a class="btn sm" href="#templates"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> See all</a>
         </div>
+        <div class="accents" data-accents role="group" aria-label="Accent colour"></div>
         <div class="tgrid strip" data-gallery></div>
       </section>
 
@@ -2262,18 +2278,32 @@
       </div>
       <div class="sec">
         <h2 class="lbl prem" id="bT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 11H5L3 7zM5 21h14"/></svg> AI Resume Builder</h2>
-        <p class="help">1. Drop your old resume (or skip to use your saved one). 2. Say what you want. 3. Read it, then save it. It only uses facts from your resume and what you type.</p>
+        <p class="help">Drop your old resume, type your details, or fill in the form. Read the result, then save it. It only uses facts from your resume and what you type.</p>
+        <fieldset id="bstart">
+          <legend>Start from</legend>
+          <label><input type="radio" name="bfrom" value="" checked> My saved resume or dropped file</label>
+          <label><input type="radio" name="bfrom" value="scratch"> A blank page</label>
+        </fieldset>
         <div class="drop" id="bdrop" role="button" tabindex="0" onclick="$('bfile').click()" onkeydown="if(event.key === 'Enter' || event.key === ' '){ event.preventDefault(); $('bfile').click(); }">
           <b id="bdropT">Drop your old resume here</b>
           <div class="mut">PDF, DOCX or TXT</div>
         </div>
         <input type="file" id="bfile" accept=".pdf,.docx,.txt,.md" aria-label="Old resume file" hidden>
         <form id="bform" onsubmit="return makeB(event)">
-          <label class="field" style="margin-top: 12px"><span>What should the AI do?</span>
-            <textarea id="binstr" rows="4" maxlength="2000" placeholder="e.g. Make it for accounts jobs, shorten the summary, add Tally to my skills"></textarea>
+          <label class="field" style="margin-top: 12px"><span>Your details, or what to change</span>
+            <textarea id="binstr" rows="7" maxlength="12000" placeholder="e.g. My name is Asha Verma, asha@example.com. I work as Accounts Executive at Northwind since 2023, I file GST returns. Or: shorten the summary, add Tally to my skills."></textarea>
           </label>
+          <div class="quick" role="group" aria-label="Quick requests">
+            <button type="button" class="chip" onclick="askB('Write a stronger 2 line summary.')">Stronger summary</button>
+            <button type="button" class="chip" onclick="askB('Make every bullet sharper and start it with an action verb.')">Sharper bullets</button>
+            <button type="button" class="chip" onclick="askB('Shorten it to fit on one page.')">Fit one page</button>
+            <button type="button" class="chip" onclick="askB('Aim it at this job role: ')">Aim at a role</button>
+          </div>
           <button class="btn p full" id="bgo" type="submit" title="Uses AI calls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16v5M16.5 18.5h5"/></svg> <span id="bgoT">Make my resume</span></button>
         </form>
+        <h3 class="byou">Change it yourself</h3>
+        <p class="help">Every part of the resume. A change shows in the preview when you leave the box. No AI used.</p>
+        <div id="bdet" onchange="detB()" onclick="if(event.target.closest('.danger')) detB()"></div>
       </div>
     </section>
 
@@ -2282,6 +2312,7 @@
         <h2 id="bP">Your new resume</h2>
         <p id="breply" aria-live="polite"></p>
       </div>
+      <div class="accents" data-accents role="group" aria-label="Accent colour"></div>
       <div class="tgrid strip" data-gallery="builder" aria-label="Choose a template"></div>
       <div class="empty" id="bempty">Nothing made yet. Drop a resume or press Make my resume.</div>
       <div id="bout" hidden>
@@ -2295,6 +2326,12 @@
           <a class="btn" id="bdoc" role="link" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> DOCX</a>
           <button class="btn ghost danger" type="button" onclick="clearB()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg> Start over</button>
         </div>
+        <details class="rcheck">
+          <summary>Resume check (free, no AI)</summary>
+          <label class="field"><span>Job description (optional)</span><textarea id="bjd" rows="4" placeholder="Paste a job post to see which of its keywords your resume is missing"></textarea></label>
+          <button class="btn sm" type="button" onclick="checkB()">Check resume</button>
+          <div id="bres" aria-live="polite"></div>
+        </details>
         <iframe id="bf" title="New resume preview"></iframe>
       </div>
     </section>
@@ -2308,6 +2345,7 @@
         <a class="btn sm" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg> Back to jobs</a>
       </div>
       <p class="help">Pick one and it is used for every PDF. Previews show your own resume once you upload it. Word (DOCX) files keep one plain layout.</p>
+      <div class="accents" data-accents role="group" aria-label="Accent colour"></div>
       <div class="tgrid" data-gallery></div>
     </section>
   </div>
@@ -2651,6 +2689,8 @@
         ? 'This site has no password: anyone with the link can see your resume and use your AI key. Set APP_PASSWORD on the server to lock it. '
         : '') + 'Hosted copies can lose their data when the server restarts, so download a Backup (More menu) after important changes.';
       TPL = data.template;
+      ACC = data.accent;
+      drawA();
       $('tpl').value = TPL;
       $('pg').value = data.pages || 'auto';
       $('myyrs').value = data.years;
@@ -2716,6 +2756,10 @@
 
     function drawB(draft) {
       const has = !!draft.resume;
+      bDraft = draft.resume || null;
+      fillB();
+      $('bstart').hidden = has;
+      $('bres').textContent = '';
       $('bout').hidden = !has;
       $('bempty').hidden = has;
       $('breply').textContent = has ? draft.reply || '' : '';
@@ -2749,8 +2793,10 @@
 
     async function makeB(e) {
       e.preventDefault();
+      await detJob;
       const form = new FormData();
       form.append('message', $('binstr').value);
+      if (!$('bstart').hidden) form.append('start', document.querySelector('[name=bfrom]:checked').value);
       if (bPicked) form.append('f', bPicked);
       $('bgo').disabled = true;
       $('bgoT').textContent = 'Working... up to a minute';
@@ -2769,7 +2815,72 @@
       return false;
     }
 
+    let bDraft = null;
+    let detJob = Promise.resolve(); // detail edits go one at a time; the AI and Save wait for them
+
+    // What manual edits start from: the draft, else the saved resume, else nothing
+    const baseB = () => bDraft || (document.querySelector('[name=bfrom]:checked').value ? {} : window._p) || {};
+
+    function fillB() {
+      if ($('bdet').contains(document.activeElement)) return; // do not redraw under the cursor
+      drawForm(baseB(), $('bdet'));
+    }
+
+    function detB() {
+      const out = readForm($('bdet'));
+      if (!out.name) return; // nothing to show until there is a name
+      detJob = detJob.then(async () => {
+        drawB(await api('/api/builder', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) }));
+        gv++;
+        drawG();
+      }).catch((err) => toast(err.message, 1));
+    }
+    document.querySelectorAll('[name=bfrom]').forEach((el) => el.addEventListener('change', fillB));
+
+    function askB(text) {
+      const box = $('binstr');
+      box.value = (box.value.trim() ? box.value.trim() + '\n' : '') + text;
+      box.focus();
+    }
+
+    async function checkB() {
+      try {
+        const r = await post('/api/resume/check', { job: $('bjd').value, builder: true });
+        const list = (title, items) => items.length ? `<p><b>${title}</b> ${items.map(esc).join(', ')}</p>` : '';
+        $('bres').innerHTML = `<p class="score">${r.score} / 100</p>` +
+          (r.tips.length ? `<ul>${r.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p>All basic checks pass.</p>') +
+          list('Job keywords you have:', r.matched) + list('Job keywords not in your resume (add only if true):', r.missing);
+      } catch (err) {
+        toast(err.message, 1);
+      }
+    }
+
+    const ACCENTS = [['', 'Template colour'], ['1f4e79', 'Blue'], ['0f6b4f', 'Green'], ['7a1f2b', 'Wine'], ['5b2c83', 'Purple'], ['9a4a06', 'Rust'], ['222222', 'Black']];
+    let ACC = '';
+
+    function drawA() {
+      for (const box of document.querySelectorAll('[data-accents]')) {
+        box.innerHTML = '<span class="mut">Colour</span>' + ACCENTS.map(([c, name]) =>
+          `<button type="button" class="dot" style="--c: ${c ? '#' + c : 'transparent'}" title="${name}" aria-label="${name}" aria-pressed="${c === ACC}" onclick="pickA('${c}')"></button>`).join('');
+      }
+    }
+
+    async function pickA(c) {
+      try {
+        await post('/api/accent', { c });
+        ACC = c;
+        drawA();
+        cache.clear();
+        gv++;
+        drawG();
+        if (location.hash === '#builder') loadB();
+      } catch (err) {
+        toast(err.message, 1);
+      }
+    }
+
     async function saveB() {
+      await detJob;
       if (!confirm('Use this as your resume? It replaces the saved one. Job matches are counted again.')) return;
       try {
         await post('/api/builder/save', {});
@@ -2901,14 +3012,12 @@
 
     // Edit form: plain text fields, then sections with repeatable entries
     const EF_TEXT = [['name', 'Full name'], ['email', 'Email'], ['phone', 'Phone'], ['location', 'Location']];
-    const EF_LINES = [['skills', 'Skills (one per line)'], ['certifications', 'Certifications (one per line)'], ['links', 'Links (one per line)']];
+    const EF_LINES = [['certifications', 'Certifications (one per line)'], ['languages', 'Languages (one per line)'], ['achievements', 'Achievements (one per line)'], ['links', 'Links (one per line)']];
     const EF_SECTIONS = {
       experience: ['Experience', 'Add a job', [['title', 'Job title'], ['company', 'Company'], ['start', 'Start'], ['end', 'End']], true],
-      projects: ['Projects', 'Add a project', [['name', 'Project name'], ['tech', 'Tools used']], true],
-      education: ['Education', 'Add education', [['degree', 'Degree'], ['school', 'School'], ['year', 'Year']], false]
+      projects: ['Projects', 'Add a project', [['name', 'Project name'], ['tech', 'Tools used'], ['about', 'One line about it']], true],
+      education: ['Education', 'Add education', [['degree', 'Degree'], ['school', 'School'], ['year', 'Year'], ['grade', 'Percentage or grade']], false]
     };
-    let editing = {};
-
     const inputField = ([key, label], value) =>
       `<label class="field"><span>${label}</span><input type="text" data-k="${key}" value="${esc(value)}"></label>`;
     const areaField = ([key, label], value) =>
@@ -2926,11 +3035,31 @@
         </div>`;
     }
 
-    function drawForm(profile) {
-      editing = profile || {};
-      $('eform').innerHTML = `
+    const commas = (t) => t.split(/,(?![^(]*\))/).map((x) => x.trim()).filter(Boolean); // not inside ( )
+
+    // One box for skills: "Heading: a, b" lines make groups, other lines are plain skills
+    function skillText({ skills = [], skill_groups = [] }) {
+      const grouped = new Set(skill_groups.flatMap((g) => g.items.map((i) => i.toLowerCase())));
+      return [...skill_groups.map((g) => `${g.name}: ${g.items.join(', ')}`), ...skills.filter((k) => !grouped.has(k.toLowerCase()))].join('\n');
+    }
+
+    function skillParse(text) {
+      const groups = [], skills = [];
+      for (const line of splitLines(text)) {
+        const m = line.match(/^([^:]+):(.*)$/);
+        const items = commas(m ? m[2] : line);
+        if (m) groups.push({ name: m[1].trim(), items });
+        skills.push(...items);
+      }
+      return { skills: [...new Set(skills)], skill_groups: groups };
+    }
+
+    function drawForm(profile, box = $('eform')) {
+      const editing = (box._data = profile || {});
+      box.innerHTML = `
         <div class="two">${EF_TEXT.map((f) => inputField(f, editing[f[0]])).join('')}</div>
         ${areaField(['summary', 'Summary'], editing.summary)}
+        ${areaField(['skills', 'Skills (one per line, or "Heading: skill, skill")'], skillText(editing))}
         ${EF_LINES.map((f) => areaField(f, asLines(editing[f[0]]))).join('')}
         ${Object.entries(EF_SECTIONS).map(([key, [title, add]]) => `
           <section data-s="${key}">
@@ -2946,17 +3075,18 @@
     }
 
     // Starts from the saved profile, so anything the form does not show is kept
-    function readForm() {
+    function readForm(box = $('eform')) {
+      const editing = box._data;
       const value = (box, key) => box.querySelector(`[data-k="${key}"]`).value.trim();
       const out = { ...editing };
-      for (const [key] of [...EF_TEXT, ['summary']]) out[key] = value($('eform'), key);
-      for (const [key] of EF_LINES) out[key] = splitLines(value($('eform'), key));
-      out.skills = out.skills.flatMap((x) => x.split(/,(?![^(]*\))/)).map((x) => x.trim()).filter(Boolean); // commas work too, except inside ( )
+      for (const [key] of [...EF_TEXT, ['summary']]) out[key] = value(box, key);
+      for (const [key] of EF_LINES) out[key] = splitLines(value(box, key));
+      Object.assign(out, skillParse(value(box, 'skills')));
       for (const [section, [, , fields, hasBullets]] of Object.entries(EF_SECTIONS)) {
-        out[section] = [...$('eform').querySelectorAll(`[data-s="${section}"] .ei`)].map((box) => {
-          const item = { ...(editing[section] || [])[box.dataset.i] };
-          for (const [key] of fields) item[key] = value(box, key);
-          if (hasBullets) item.bullets = splitLines(value(box, 'bullets'));
+        out[section] = [...box.querySelectorAll(`[data-s="${section}"] .ei`)].map((entry) => {
+          const item = { ...(editing[section] || [])[entry.dataset.i] };
+          for (const [key] of fields) item[key] = value(entry, key);
+          if (hasBullets) item.bullets = splitLines(value(entry, 'bullets'));
           return item;
         }).filter((item) => fields.some(([key]) => item[key]) || item.bullets?.length);
       }

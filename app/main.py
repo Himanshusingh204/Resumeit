@@ -105,7 +105,7 @@ def _tailor(jid):
                 log.info("job %s rejected (%s), retrying once", jid, why)
         db.x("UPDATE jobs SET status='done', resume=?, match=?, flag=NULL WHERE id=?", json.dumps(r), json.dumps(m), jid)
         try:  # the resume is already safe in the DB; a disk/PDF problem must not undo that
-            _, r2, flag = export.save_fit(job, r, m, db.kv_get("template") or "classic", _pages())
+            _, r2, flag = export.save_fit(job, r, m, _styled(), _pages())
             db.x("UPDATE jobs SET resume=?, flag=? WHERE id=?", json.dumps(r2), flag, jid)  # r2 = trimmed to one page
             if flag:
                 db.issue("manual_trim", f"job {jid}: {job['title']} @ {job['company']}", flag)
@@ -215,7 +215,7 @@ def health():
 @app.get("/api/profile")
 def get_profile():
     p = db.kv_get("profile")
-    return {"profile": p, "ai": _ai_name(), "problem": resume.profile_problem(p), "template": db.kv_get("template") or "classic", "pages": _pages(),
+    return {"profile": p, "ai": _ai_name(), "problem": resume.profile_problem(p), "template": db.kv_get("template") or "classic", "accent": db.kv_get("accent") or "", "pages": _pages(),
             "years": _years(), "years_set": db.kv_get("my_years") is not None,
             "public": config.is_public(), "open": config.is_public() and not os.getenv("APP_PASSWORD")}
 
@@ -254,7 +254,7 @@ class Pages(BaseModel):
 def template_preview(t: str = "classic", builder: bool = False):
     """A template filled with your own resume (the builder draft if asked), or a made-up one before you upload."""
     r = (_draft().get("resume") if builder else None) or db.kv_get("profile")
-    return HTMLResponse(resume.render_html(r if not resume.profile_problem(r) else resume.SAMPLE, t))
+    return HTMLResponse(resume.render_html(r if not resume.profile_problem(r) else resume.SAMPLE, _styled(t)))
 
 
 @app.post("/api/pages")
@@ -373,19 +373,22 @@ def builder_get():
 
 
 @app.post("/api/builder")
-async def builder_make(message: str = Form(""), f: UploadFile | None = File(None)):
-    """A dropped file starts a new draft; otherwise continue the draft, or start from the saved resume."""
-    msg, d = message.strip()[:2000], _draft()
+async def builder_make(message: str = Form(""), start: str = Form(""), f: UploadFile | None = File(None)):
+    """A dropped file (or start=scratch) begins a new draft; otherwise continue the draft, or start from the saved resume,
+    or from the typed text alone."""
+    msg, d = message.strip()[:12000], {} if start == "scratch" else _draft()
     text = await _read_upload(f) if f else None
-    return await asyncio.to_thread(_build_draft, msg, d, text)  # AI calls must not freeze the server
+    return await asyncio.to_thread(_build_draft, msg, d, text, start == "scratch")  # AI calls must not freeze the server
 
 
-def _build_draft(msg, d, text):
+def _build_draft(msg, d, text, scratch):
     if text is not None:
         d = {"source": _parse(text)}
-    source = d.get("source") or db.kv_get("profile")
-    if resume.profile_problem(source):
-        raise HTTPException(400, "Drop your old resume first")
+    source = d.get("source") or (None if scratch else db.kv_get("profile"))
+    if not source:
+        if not msg:
+            raise HTTPException(400, "Type your details, or drop your old resume")
+        source = resume.normalize({}, "")
     notes = [*(d.get("notes") or []), *([msg] if msg else [])]
     typed = "\n".join(notes)  # what the user typed in any turn is their own fact
     why = None
@@ -393,9 +396,12 @@ def _build_draft(msg, d, text):
         try:
             r, reply = resume.build(source, d.get("resume") or source, msg, why)
             bad = resume.validate(r, source)
+            if bad == "resume has no name":
+                raise ValueError("no name: add your name to what you type, for example 'My name is Asha Verma'")
             if bad:
                 raise ValueError("incomplete: " + bad)
-            guard.check(r, resume.allowed_for_chat(source, r, typed))
+            allowed, added = resume.allowed_for_builder(source, r, typed)
+            guard.check(r, allowed)
             break
         except ValueError as e:
             if attempt == 2:
@@ -403,9 +409,55 @@ def _build_draft(msg, d, text):
             why = str(e)
         except RuntimeError as e:
             raise HTTPException(502, str(e))
-    d = {"source": source, "resume": r, "reply": reply, "notes": notes[-20:]}
+    for new, made in added:  # checked now: they are part of the facts for the next turn
+        new["bullets"] = made.get("bullets") or []
+    allowed.pop("user_note", None)
+    d = {"source": allowed, "resume": r, "reply": reply, "notes": notes[-20:]}
     db.kv_set("builder", d)
     return _view(d)
+
+
+@app.put("/api/builder")
+def builder_edit(p: dict):
+    """The draft filled in by hand: no AI, and what you type is your own fact."""
+    r = resume.normalize(p, "")
+    if not r["name"]:
+        raise HTTPException(422, "Your name is needed")
+    d = {"source": r, "resume": r, "reply": "Edited by you.", "notes": _draft().get("notes") or []}
+    db.kv_set("builder", d)
+    return _view(d)
+
+
+class Check(BaseModel):
+    job: str = ""
+    builder: bool = False
+
+
+@app.post("/api/resume/check")
+def resume_check(c: Check):
+    r = _draft().get("resume") if c.builder else db.kv_get("profile")
+    if not r:
+        raise HTTPException(409, "Make or upload a resume first")
+    return resume.review(r, c.job[:20000])
+
+
+class Accent(BaseModel):
+    c: str = ""  # six hex digits, empty = the template's own colour
+
+
+@app.post("/api/accent")
+def set_accent(a: Accent):
+    if a.c and not re.fullmatch(r"[0-9a-f]{6}", a.c):
+        raise HTTPException(400, "unknown colour")
+    db.kv_set("accent", a.c)
+    return {"ok": True}
+
+
+def _styled(t=None):
+    """Template name with the chosen accent colour, for every preview and file."""
+    t = t or db.kv_get("template") or "classic"
+    accent = db.kv_get("accent")
+    return f"{t}@{accent}" if accent else t
 
 
 @app.post("/api/builder/save")
@@ -657,7 +709,7 @@ def _refit(jid):
         return
     j = rows[0]
     try:
-        _, r2, flag = export.save_fit(j, json.loads(j["resume"]), flags.parse(j["match"]), db.kv_get("template") or "classic", _pages())
+        _, r2, flag = export.save_fit(j, json.loads(j["resume"]), flags.parse(j["match"]), _styled(), _pages())
         db.x("UPDATE jobs SET resume=?, flag=? WHERE id=?", json.dumps(r2), flag, jid)
         if flag:
             db.issue("manual_trim", f"job {jid}: {j['title']} @ {j['company']}", flag)
@@ -831,7 +883,7 @@ def chat(jid: int, b: Chat):
         raise HTTPException(502, str(e))
     match = json.loads(j["match"]) if j.get("match") else {}
     try:
-        _, r2, flag = export.save_fit(j, r, match, db.kv_get("template") or "classic", _pages())
+        _, r2, flag = export.save_fit(j, r, match, _styled(), _pages())
     except Exception as e:  # the PDF is a convenience; keep the edit
         db.issue("export_failed", f"job {jid}: {j['title']} @ {j['company']}", e)
         r2, flag = r, None
@@ -857,7 +909,7 @@ def delete(jid: int):
 def _file(r, fmt, t, name):
     if fmt not in ("html", "pdf", "docx"):
         raise HTTPException(404)
-    t = t or db.kv_get("template") or "classic"
+    t = _styled(t)
     name = re.sub(r"[^\w-]+", "_", name, flags=re.A)[:80]  # ASCII: headers must be latin-1
     try:
         if fmt == "html":

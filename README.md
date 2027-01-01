@@ -23,7 +23,7 @@ A local, single-user tool that finds jobs across top boards and generates a **ta
 - **Truth Guard**: Algorithmic verification prevents AI hallucinations. Any fabricated skill, title, company, or metric is automatically rejected, and so is a bigger claim than your resume makes ("contributed" turned into "led", inflated years, tools you never listed).
 - **Strict 1-Page Guarantee**: Headless browser renders and page-counts each PDF, automatically scaling typography and trimming non-essential lines to maintain an exact 1-page fit (or comfortable 2-page fit if selected).
 - **"What Changed" Diff**: Side-by-side diff highlights every reworded bullet, dropped line, and emphasized skill before sending.
-- **AI Resume Builder**: A separate screen. Drop your old resume, say what you want, preview it, then save it as the resume the whole app uses.
+- **AI Resume Builder**: A separate screen. Drop your old resume, type your details from scratch, or fill in a form with no AI; ask for changes, preview, then save it as the resume the whole app uses. Includes accent colours, languages and achievements, and a free resume check with job keyword gaps.
 - **Resume Chat Customizer**: Fine-tune your tailored resume in natural language (e.g. *"Emphasize cloud architecture"*, *"Shorten summary"*).
 - **Backup & Restore**: Download everything as one zip and load it back later. Your current data is kept aside before a restore.
 - **Keeps Going When Things Fail**: Busy AI providers are retried, job boards that keep failing are paused for 30 minutes, and every failure is listed under Issues.

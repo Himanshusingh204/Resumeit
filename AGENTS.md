@@ -67,7 +67,7 @@ fill `fit` (skills matched), `req` (years etc.), `info` (salary/mode/type/tags) 
 - `Build N matching` only counts and builds jobs that are not senior and pass the location rule.
 
 ## AI Resume Builder (`#builder` screen)
-`POST /api/builder` (old resume file and/or a message) -> `resume.build` -> `guard.check` -> draft in `kv.builder`. The profile is
+`POST /api/builder` (old resume file and/or a message; `start=scratch` ignores the saved resume; typed facts are allowed by `resume.allowed_for_builder`; `PUT` is the no-AI form; accent colour is `kv.accent`, carried as `template@rrggbb`) -> `resume.build` -> `guard.check` -> draft in `kv.builder`. The profile is
 untouched until `POST /api/builder/save`. Any profile change (upload, edit, delete, save) drops the draft and re-counts job
 matches (`_profile_changed`). `/ping` (returns `ok`) and the search pages in `seo.PATHS` are the only routes that skip `APP_PASSWORD`.
 

@@ -7,15 +7,23 @@ from websockets.sync.client import connect
 from . import ai, chromium
 
 SCHEMA = """{"name":"","email":"","phone":"","location":"","links":["url"],"summary":"",
-"skills":["..."],"experience":[{"company":"","title":"","start":"","end":"","bullets":["..."]}],
-"projects":[{"name":"","tech":"","bullets":["..."]}],"education":[{"school":"","degree":"","year":""}],
-"certifications":["..."]}"""
+"skills":["..."],"skill_groups":[{"name":"","items":["..."]}],"experience":[{"company":"","title":"","start":"","end":"","bullets":["..."]}],
+"projects":[{"name":"","tech":"","about":"one line description","bullets":["..."]}],"education":[{"school":"","degree":"","year":"","grade":""}],
+"certifications":["..."],"languages":["..."],"achievements":["..."]}"""
 
 
 def extract_text(name, data):
     if name.lower().endswith(".pdf"):
         from pypdf import PdfReader
-        return "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages)
+        out = []
+        for p in PdfReader(io.BytesIO(data)).pages:
+            out.append(p.extract_text() or "")
+            # "LinkedIn" in the text is often only a link: keep its address too
+            for a in p.get("/Annots") or []:
+                uri = str((a.get_object().get("/A") or {}).get("/URI") or "")
+                if uri.startswith("http"):
+                    out.append(uri)
+        return "\n".join(out)
     if name.lower().endswith(".docx"):
         from docx import Document
         d = Document(io.BytesIO(data))
@@ -167,6 +175,16 @@ def _list(v):
     return [v] if isinstance(v, (str, dict)) else [x for x in v or [] if x]
 
 
+def _groups(v):
+    """[{name, items}]: headings for the skills list. Only a way of showing `skills`, never a second source of them."""
+    out = []
+    for g in v if isinstance(v, list) else []:
+        if isinstance(g, dict) and _s(g.get("name")):
+            items = g.get("items")
+            out.append({"name": _s(g["name"]), "items": _strs(items if isinstance(items, list) else _s(items).split(","))})
+    return out
+
+
 def normalize(p, text):
     """The AI sometimes returns a string for a list, null for a section, or misses the contact line: make the
     profile the shape the rest of the app expects, and fill email/phone/links from the raw text."""
@@ -174,11 +192,13 @@ def normalize(p, text):
         p[k] = _s(p.get(k))
     p["skills"] = list(dict.fromkeys(x.strip() for s in _list(p.get("skills")) for x in re.split(r"[;,\n]", str(s)) if x.strip()))
     p["certifications"] = [str(x) for x in _list(p.get("certifications"))]
-    p["links"] = [str(x) for x in _list(p.get("links"))]
+    for k in ("links", "languages", "achievements"):
+        p[k] = [str(x) for x in _list(p.get(k))]
     for k in ("experience", "projects", "education"):
         p[k] = [x for x in _list(p.get(k)) if isinstance(x, dict)]
     for x in p["experience"] + p["projects"]:
         x["bullets"] = [str(b) for b in _list(x.get("bullets"))]
+    p["skill_groups"] = _groups(p.get("skill_groups"))
     if not p["email"] and (m := re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text)):
         p["email"] = m.group(0)
     if not p["phone"] and (m := re.search(r"(?<!\d)(?:\+?\d[\s-]?){9,13}\d(?!\d)", text)):
@@ -276,9 +296,11 @@ def chat_edit(profile, current, message, job):
 
 
 BUILDER_RULES = ("You write or update a candidate's resume the way they ask in their message. SOURCE holds every fact about "
-                 "them; CURRENT is the draft so far. HARD RULES: use ONLY facts from SOURCE or stated in the message; never "
+                 "them; CURRENT is the draft so far. The message may itself contain new facts (a new job, a degree, or their whole "
+                 "old resume pasted in): add those. SOURCE may be empty: then write the resume from the message alone. HARD RULES: use ONLY facts from SOURCE or stated in the message; never "
                  "invent employers, titles, dates, degrees, projects, numbers, tools or skills; copy company, title, dates, "
-                 "degrees, certifications and skill names exactly; keep name, email, phone and links; keep every job, project "
+                 "degrees, certifications, languages, achievements and skill names exactly as they are written (dates too: "
+                 "fix capital letters, but never reformat or expand them); keep name, email, phone and links; keep every job, project "
                  "and degree unless the candidate asks to drop it. Write it recruiter-ready: a sharp 2 line summary, bullets "
                  "that start with a strong action verb, no filler. Never make their part bigger than SOURCE says. "
                  'Return JSON: {"resume": <same shape as SOURCE>, "reply": "one or two short sentences saying what you did, '
@@ -301,6 +323,80 @@ def allowed_for_chat(profile, r, message):
     msg = message.lower()
     extra = [s for s in r.get("skills") or [] if isinstance(s, str) and s.strip() and s.strip().lower() in msg]
     return {**profile, "skills": [*(profile.get("skills") or []), *extra], "user_note": message}
+
+
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+_NOW = {"present", "current", "currently", "now", "since", "today"}
+
+
+def _typed(value, text):
+    """Is this value something the candidate wrote? Every word of it must be in their text (Jan = January, B.Com = BCom)."""
+    v, low = _s(value).lower(), text.lower()
+    words = set(re.findall(r"[a-z0-9+#]+", low))
+
+    def has(t):
+        month = next((m for m in _MONTHS if t in (m, m[:3])), None)
+        return t in words or bool(month and words & {month, month[:3]}) or (t in _NOW and bool(words & _NOW))
+
+    squashed = re.sub(r"[^a-z0-9]", "", v)
+    return all(map(has, re.findall(r"[a-z0-9+#]+", v))) or (len(squashed) >= 4 and squashed in re.sub(r"[^a-z0-9]", "", low))
+
+
+def allowed_for_builder(source, r, typed):
+    """SOURCE plus every fact in `r` that the candidate typed themselves (name, jobs, degrees...). Anything else stays
+    rejected by the guard. -> (allowed profile, [(new job or project in it, the one in r)])."""
+    allowed = allowed_for_chat(source, r, typed)
+    for k in ("name", "email", "phone", "location"):
+        if r.get(k) and _typed(r[k], typed):
+            allowed[k] = r[k]
+    for k in ("links", "certifications", "languages", "achievements"):
+        allowed[k] = [*(source.get(k) or []), *(x for x in _list(r.get(k)) if _typed(x, typed))]
+    added = []
+    for key, who, fields in (("experience", "company", ("company", "title", "start", "end")), ("projects", "name", ("name", "tech")),
+                             ("education", "school", ("school", "degree", "year", "grade"))):
+        allowed[key] = list(source.get(key) or [])
+        for x in _list(r.get(key)):
+            if not isinstance(x, dict) or not (_s(x.get(who)) or _s(x.get(fields[1]))):
+                continue
+            old = [p for p in source.get(key) or [] if _s(p.get(who)).lower() == _s(x.get(who)).lower()]
+            if any(all(_s(p.get(f)).lower() == _s(x.get(f)).lower() for f in fields) for p in old):
+                continue
+            if all(_typed(x.get(f), typed) or any(_s(p.get(f)).lower() == _s(x.get(f)).lower() for p in old) for f in fields):
+                new = {f: _s(x.get(f)) for f in fields}
+                if key != "education":
+                    new["bullets"] = []  # their bullets are still checked against the words typed
+                    added.append((new, x))
+                allowed[key] = [new, *(p for p in allowed[key] if not (key == "projects" and p in old))]
+    return allowed, added
+
+
+def review(p, job=""):
+    """Free resume check, no AI: what a recruiter or applicant tracking system looks for, and the job's keywords."""
+    p = _norm(p)
+    bullets = [b for k in ("experience", "projects") for x in p[k] for b in x["bullets"]]
+    words = len(_text(p).split())
+    checks = (  # (points, passed, what to do if not)
+        (15, p["email"] and p["phone"], "Add both an email address and a phone number."),
+        (10, len(p["summary"].split()) >= 12, "Add a 2 line summary saying the role you want and your strongest points."),
+        (15, len(p["skills"]) >= 6, "List at least 6 skills or tools you really use."),
+        (20, p["experience"] or p["projects"], "Add a job, internship or project."),
+        (10, p["education"], "Add your education."),
+        (10, len(bullets) >= 3, "Describe your work in at least 3 bullet points."),
+        (10, any(numbers_in(b) for b in bullets), "Put a real number in a bullet (people served, files handled, time saved)."),
+        (10, 120 <= words <= 900, "The resume is very short: add detail." if words < 120 else "The resume is long: cut what the job does not need."),
+    )
+    score = sum(n for n, ok, _ in checks if ok)
+    wanted = profile_keywords({"summary": job}) if job.strip() else []
+    own = _text(p)
+    matched = [d for d, rxs in wanted if any(rx.search(own) for rx in rxs)]
+    missing = [d for d, _ in wanted if d not in matched]
+    if wanted:
+        score = round(score * 0.6 + 40 * len(matched) / len(wanted))
+    return {"score": score, "tips": [tip for _, ok, tip in checks if not ok], "matched": matched, "missing": missing}
+
+
+def numbers_in(text):
+    return re.search(r"\d", text)
 
 
 def tailor(profile, job, feedback=None):
@@ -385,6 +481,22 @@ header{border-left:8px solid #0f766e;padding-left:14px}h1{font-size:23pt;font-we
 h2{font-size:10.5pt;border-left:4px solid #0f766e;padding-left:8px;margin:16px 0 6px;color:#0f766e}
 .t{font-weight:700}.sub{color:#555}.d{color:#555;font-size:9pt}li::marker{color:#0f766e}""",
 }
+# the colour(s) each template is drawn in; templates not listed are black, so their headings take the accent
+_HUES = {"modern": ("#1f3a5f",), "executive": ("#1b2430",), "tech": ("#0b6b4d",), "sidebar": ("#0b6f94",), "duo": ("#7a1f2b",),
+         "scholar": ("#8c1334",), "timeline": ("#14365c",), "slate": ("#0f766e",)}
+
+
+def _accented(name, accent):
+    css = TEMPLATES.get(name, TEMPLATES["classic"])
+    if not re.fullmatch(r"[0-9a-f]{6}", accent):
+        return css
+    if name not in _HUES:
+        return css + f"h1,h2{{color:#{accent};border-color:#{accent}}}"
+    for hue in _HUES[name]:
+        css = css.replace(hue, "#" + accent)
+    return css
+
+
 COLUMNS = ("sidebar", "duo")  # these put skills, education and certificates in their own column
 
 SAMPLE = {"name": "Asha Verma", "email": "asha@example.com", "phone": "+91 98765 43210", "location": "Pune", "links": [],
@@ -395,7 +507,7 @@ SAMPLE = {"name": "Asha Verma", "email": "asha@example.com", "phone": "+91 98765
                          {"title": "Accounts Assistant", "company": "Lotus Foods", "start": "2021", "end": "2023",
                           "bullets": ["Prepared bank reconciliation statements", "Maintained purchase and sales registers"]}],
           "projects": [{"name": "Invoice tracker", "tech": "Excel", "bullets": ["Built a sheet that flags overdue invoices"]}],
-          "education": [{"degree": "B.Com", "school": "Pune University", "year": "2021"}], "certifications": ["GST Practitioner course"]}
+          "education": [{"degree": "B.Com", "school": "Pune University", "year": "2021"}], "certifications": ["GST Practitioner course"], "languages": ["English", "Hindi", "Marathi"]}
 
 
 _BAD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]|[%s-%s%s%s]" % tuple(map(chr, (0xD800, 0xDFFF, 0xFFFE, 0xFFFF))))  # PDFs leave these behind; they break DOCX/XML and UTF-8 files
@@ -418,11 +530,25 @@ def _norm(r):
     """Same resume with every field the right type and free of characters that break rendering. Idempotent; the stored resume is never changed."""
     r = r if isinstance(r, dict) else {}
     o = {k: _s(r.get(k)) for k in ("name", "email", "phone", "location", "summary")}
-    o.update(links=_strs(r.get("links")), skills=_strs(r.get("skills")), certifications=_strs(r.get("certifications")))
-    for key, fields in (("experience", ("company", "title", "start", "end")), ("projects", ("name", "tech")), ("education", ("school", "degree", "year"))):
+    o.update(links=_strs(r.get("links")), skills=_strs(r.get("skills")), certifications=_strs(r.get("certifications")),
+             languages=_strs(r.get("languages")), achievements=_strs(r.get("achievements")))
+    for key, fields in (("experience", ("company", "title", "start", "end")), ("projects", ("name", "tech", "about")), ("education", ("school", "degree", "year", "grade"))):
         o[key] = [{**{f: _s(x.get(f)) for f in fields}, "bullets": _strs(x.get("bullets"))}
                   for x in (r.get(key) if isinstance(r.get(key), list) else []) if isinstance(x, dict)]
+    o["skill_groups"] = _groups(r.get("skill_groups"))
     return o
+
+
+def _skill_rows(r):
+    """[(heading, skills)] in order; skills under no heading come last."""
+    have, rows, used = {k.lower(): k for k in r["skills"]}, [], set()
+    for g in r["skill_groups"]:
+        items = [have[i.lower()] for i in g["items"] if i.lower() in have and i.lower() not in used]
+        used |= {i.lower() for i in items}
+        if items:
+            rows.append((g["name"], items))
+    rest = [k for k in r["skills"] if k.lower() not in used]
+    return rows + ([("Other" if rows else "", rest)] if rest else [])
 
 
 def _e(s):
@@ -440,24 +566,32 @@ def _bul(x):
 def _item(left, sub, right, x=None):
     return (f"<div class=item><div class=row><span><span class=t>{_e(left)}</span>"
             f"{' <span class=sub>| ' + _e(sub) + '</span>' if sub else ''}</span><span class=d>{_e(right)}</span></div>"
-            + (_bul(x) if x else "") + "</div>")
+            + (f"<p>{_e(x['about'])}</p>" if x and x.get("about") else "") + (_bul(x) if x else "") + "</div>")
 
 
 def render_html(r, template="classic", scale=1.0):
     r = _norm(r)
-    css = BASE + TEMPLATES.get(template, TEMPLATES["classic"]) + (f"html{{zoom:{scale:.3f}}}" if scale != 1.0 else "")
+    name, _, accent = template.partition("@")  # "modern@1f4e79": the accent travels with the template everywhere
+    css = BASE + _accented(name, accent) + (f"html{{zoom:{scale:.3f}}}" if scale != 1.0 else "")
     o = [f"<header><h1>{_e(r.get('name'))}</h1><div class=c>{' &nbsp;|&nbsp; '.join(map(_e, _contact(r)))}</div></header>"]
     if r.get("summary"):
         o.append(f"<h2>Summary</h2><p>{_e(r['summary'])}</p>")
     if r.get("skills"):  # short skills never break mid-name ("MS / Excel"); a very long one may still wrap
-        o.append("<h2>Skills</h2><p>" + " &middot; ".join(f"<span style='white-space:nowrap'>{_e(k)}</span>" if len(k) <= 30 else _e(k) for k in r["skills"]) + "</p>")
+        o.append("<h2>Skills</h2>" + "".join(
+            "<p>" + (f"<b>{_e(head)}:</b> " if head else "")
+            + " &middot; ".join(f"<span style='white-space:nowrap'>{_e(k)}</span>" if len(k) <= 30 else _e(k) for k in items) + "</p>"
+            for head, items in _skill_rows(r)))
     exp = ("<h2>Experience</h2>" + "".join(_item(x.get("title"), x.get("company"), " - ".join(filter(None, (x["start"], x["end"]))), x)
                                             for x in r["experience"])) if r.get("experience") else ""
     proj = ("<h2>Projects</h2>" + "".join(_item(x.get("name"), x.get("tech"), "", x) for x in r["projects"])) if r.get("projects") else ""
-    edu = ("<h2>Education</h2>" + "".join(_item(x.get("degree"), x.get("school"), x.get("year")) for x in r["education"])) if r.get("education") else ""
+    edu = ("<h2>Education</h2>" + "".join(_item(x.get("degree"), ", ".join(filter(None, (x.get("school"), x.get("grade")))), x.get("year")) for x in r["education"])) if r.get("education") else ""
     # a fresher with no experience leads with education, the way recruiters expect
     certs = f"<h2>Certifications</h2><p>{_e('; '.join(r['certifications']))}</p>" if r.get("certifications") else ""
-    if template in COLUMNS:  # main column first in the file, so text extraction reads summary and work before the side list
+    if r.get("achievements"):
+        certs += "<h2>Achievements</h2><ul>" + "".join(f"<li>{_e(a)}</li>" for a in r["achievements"]) + "</ul>"
+    if r.get("languages"):
+        certs += f"<h2>Languages</h2><p>{_e(', '.join(r['languages']))}</p>"
+    if name in COLUMNS:  # main column first in the file, so text extraction reads summary and work before the side list
         skills = o.pop() if r.get("skills") else ""
         o = [o[0], "<div class=cols><div class=main>", *o[1:], exp, proj, "</div><div class=side>", skills, edu, certs, "</div></div>"]
     else:
@@ -663,7 +797,7 @@ def fit_one_page(r, template="classic", pages="one"):
 def _fit_strict(r, template):
     """Always one page."""
     r = copy.deepcopy(r)
-    floor = max(MIN_PT / BASE_PT.get(template, 10.5), 0.8)
+    floor = max(MIN_PT / BASE_PT.get(template.partition("@")[0], 10.5), 0.8)
     scales = [1.0] + [round(1.0 - (1.0 - floor) * i / 3, 3) for i in (1, 2, 3)]
 
     def attempt(res, steps):
@@ -686,7 +820,7 @@ def _fit_strict(r, template):
 def _fit_auto(r, template):
     """Comfortable 1 page, or a well-filled 2 pages at normal size. None = use the strict one-page fit."""
     r = copy.deepcopy(r)
-    floor = max(MIN_PT / BASE_PT.get(template, 10.5), 0.8)
+    floor = max(MIN_PT / BASE_PT.get(template.partition("@")[0], 10.5), 0.8)
     for sc in (1.0, max(0.96, floor), max(0.92, floor)):  # at most ~8% smaller: still easy to read
         pdf = render_pdf(r, template, sc)
         if pdf_pages(pdf) == 1:
@@ -711,7 +845,9 @@ def render_docx(r):
     if r.get("summary"):
         d.add_heading("Summary", 2); d.add_paragraph(r["summary"])
     if r.get("skills"):
-        d.add_heading("Skills", 2); d.add_paragraph(", ".join(r["skills"]))
+        d.add_heading("Skills", 2)
+        for head, items in _skill_rows(r):
+            d.add_paragraph((f"{head}: " if head else "") + ", ".join(items))
     for key, title, head in (
             ("experience", "Experience", lambda x: ", ".join(filter(None, (x["title"], x["company"]))) + (f" ({' - '.join(filter(None, (x['start'], x['end'])))})" if x["start"] or x["end"] else "")),
             ("projects", "Projects", lambda x: " - ".join(filter(None, (x["name"], x["tech"]))))):
@@ -719,14 +855,22 @@ def render_docx(r):
             d.add_heading(title, 2)
             for x in r[key]:
                 d.add_paragraph().add_run(head(x)).bold = True
+                if x.get("about"):
+                    d.add_paragraph(x["about"])
                 for b in x.get("bullets") or []:
                     d.add_paragraph(b, style="List Bullet")
     if r.get("education"):
         d.add_heading("Education", 2)
         for x in r["education"]:
-            d.add_paragraph(f"{', '.join(filter(None, (x['degree'], x['school'])))} {x['year']}".strip())
+            d.add_paragraph(f"{', '.join(filter(None, (x['degree'], x['school'], x['grade'])))} {x['year']}".strip())
     if r.get("certifications"):
         d.add_heading("Certifications", 2); d.add_paragraph("; ".join(r["certifications"]))
+    if r.get("achievements"):
+        d.add_heading("Achievements", 2)
+        for a in r["achievements"]:
+            d.add_paragraph(a, style="List Bullet")
+    if r.get("languages"):
+        d.add_heading("Languages", 2); d.add_paragraph(", ".join(r["languages"]))
     buf = io.BytesIO()
     d.save(buf)
     return buf.getvalue()

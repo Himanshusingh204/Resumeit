@@ -106,14 +106,20 @@ def truth_problems(r, profile):
             continue
         if x.get("tech") and not _toks(x["tech"]) <= _toks(p.get("tech")):
             out.append(f"project tech changed: {x.get('name')}")
-        out += _bullet_problems(x, p, profile)
+        about = [x["about"]] if x.get("about") and _n(x["about"]) != _n(p.get("about")) else []
+        out += _bullet_problems({"bullets": _bullets(x) + about}, p, profile)
     edu = {(_n(x.get("school")), _n(x.get("degree")), _n(x.get("year"))) for x in profile.get("education") or []}
     for x in r.get("education") or []:
         if (_n(x.get("school")), _n(x.get("degree")), _n(x.get("year"))) not in edu:
             out.append(f"education not in profile: {x.get('degree')} {x.get('school')}")
+    grades = {_n(x.get("grade")) for x in profile.get("education") or []}
+    out += [f"grade not in profile: {x['grade']}" for x in r.get("education") or [] if x.get("grade") and _n(x["grade"]) not in grades]
     certs = {_n(c) for c in profile.get("certifications") or []}
     out += [f"certification not in profile: {c}" for c in r.get("certifications") or [] if _n(c) not in certs]
-    text = " ".join([str(r.get("summary") or "")] + [b for k in ("experience", "projects") for x in r.get(k) or [] for b in _bullets(x)])
+    for k, one in (("languages", "language"), ("achievements", "achievement")):
+        have = {_n(x) for x in profile.get(k) or []}
+        out += [f"{one} not in profile: {x}" for x in r.get(k) or [] if _n(x) not in have]
+    text = " ".join([str(r.get("summary") or "")] + [b for k in ("experience", "projects") for x in r.get(k) or [] for b in [*_bullets(x), str(x.get("about") or "")]])
     new = numbers(text) - _profile_numbers(profile)
     if new:
         out.append("numbers not in profile: " + ", ".join(sorted(new)))

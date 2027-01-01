@@ -53,3 +53,8 @@ def test_preview_has_a_chat_panel():
     html = (Path(__file__).resolve().parent.parent / "static" / "index.html").read_text(encoding="utf-8")
     for token in ('id="chl"', 'role="log"', 'id="chm"', 'id="chf"', "/chat`", 'for="chm"'):
         assert token in html, token
+
+
+def test_ai_resume_builder_screen_and_its_locked_downloads():
+    for token in ('href="#builder"', 'aria-label="AI Resume Builder (premium)', 'id="bdrop"', 'id="binstr"', 'id="bok"', "function lockB", "'/api/builder/save'"):
+        assert token in HTML, token

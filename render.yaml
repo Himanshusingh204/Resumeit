@@ -3,7 +3,7 @@ services:
     name: resumeit
     runtime: docker
     plan: free
-    healthCheckPath: /api/health
+    healthCheckPath: /ping  # answers without the password
     envVars:
       - key: APP_PASSWORD   # optional but recommended: without it anyone with the link can read your resume and use your AI key
         sync: false

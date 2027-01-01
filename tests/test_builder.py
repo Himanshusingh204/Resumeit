@@ -1,0 +1,133 @@
+"""AI Resume Builder: drop an old resume, ask for changes, save it as the profile the whole app uses."""
+import copy
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import ai, db, keepalive, main
+from conftest import PROFILE
+
+client = TestClient(main.app)
+OLD = ("Rahul Sen r@x.com Developer at Acme 2021-2024. Built REST APIs with Python and SQL. "
+       "Maintained services used by the billing team every day.")
+
+
+def reply_with(resume, seen=None):
+    def fake(system, user):
+        if seen is not None:
+            seen.append(user)
+        if "convert a resume" in system:
+            return copy.deepcopy(PROFILE)
+        return {"resume": copy.deepcopy(resume), "reply": "Done."}
+    return fake
+
+
+def make(message="", file=None):
+    return client.post("/api/builder", data={"message": message}, files={"f": file} if file else None)
+
+
+def test_dropped_resume_makes_a_draft_without_touching_the_profile(monkeypatch):
+    monkeypatch.setattr(ai, "complete_json", reply_with(PROFILE))
+    r = make("make it neat", ("old.txt", OLD.encode()))
+    assert r.status_code == 200 and r.json()["resume"]["name"] == "Rahul Sen"
+    assert db.kv_get("profile") is None
+    assert client.get("/api/builder").json()["resume"]["skills"] == ["Python", "SQL"]  # survives a reload
+
+
+def test_without_a_file_it_works_on_the_saved_resume_and_then_on_the_draft(monkeypatch):
+    db.kv_set("profile", PROFILE)
+    first = {**PROFILE, "summary": "Developer who built REST APIs"}
+    monkeypatch.setattr(ai, "complete_json", reply_with(first))
+    assert make("add a summary").status_code == 200
+    seen = []
+    monkeypatch.setattr(ai, "complete_json", reply_with(first, seen))
+    make("shorter please")
+    assert "Developer who built REST APIs" in seen[0] and "shorter please" in seen[0]
+
+
+def test_needs_some_resume_to_start_from():
+    assert make("make me a resume").status_code == 400
+
+
+def test_invented_facts_are_rejected_and_the_old_draft_stays(monkeypatch):
+    db.kv_set("profile", PROFILE)
+    monkeypatch.setattr(ai, "complete_json", reply_with(PROFILE))
+    make()
+    fake = copy.deepcopy(PROFILE)
+    fake["experience"][0]["company"] = "Google"
+    monkeypatch.setattr(ai, "complete_json", reply_with(fake))
+    assert make("make it impressive").status_code == 422
+    assert client.get("/api/builder").json()["resume"]["experience"][0]["company"] == "Acme"
+
+
+def test_a_skill_the_user_typed_earlier_still_counts_on_the_next_turn(monkeypatch):
+    db.kv_set("profile", PROFILE)
+    with_tally = {**PROFILE, "skills": ["Python", "SQL", "Tally"]}
+    monkeypatch.setattr(ai, "complete_json", reply_with(with_tally))
+    assert make("add Tally").status_code == 200
+    assert make("shorter").status_code == 200
+
+
+def test_saving_updates_the_profile_and_job_matching(monkeypatch, job_row):
+    db.kv_set("profile", PROFILE)
+    jid = job_row(desc="We need Tally")
+    main._score_fit()
+    monkeypatch.setattr(ai, "complete_json", reply_with({**PROFILE, "skills": ["Python", "SQL", "Tally"]}))
+    make("add Tally")
+    assert client.post("/api/builder/save").status_code == 200
+    assert "Tally" in db.kv_get("profile")["skills"]
+    assert json.loads(db.q("SELECT fit FROM jobs WHERE id=?", jid)[0]["fit"]) == ["Tally"]
+    assert client.get("/api/builder").json()["resume"]  # the draft is still there to download
+
+
+def test_editing_the_profile_elsewhere_rescores_jobs_and_drops_the_stale_draft(monkeypatch, job_row):
+    db.kv_set("profile", PROFILE)
+    jid = job_row(desc="We need Tally")
+    main._score_fit()
+    monkeypatch.setattr(ai, "complete_json", reply_with(PROFILE))
+    make()
+    client.put("/api/profile", json={**PROFILE, "skills": ["Tally"]})
+    assert json.loads(db.q("SELECT fit FROM jobs WHERE id=?", jid)[0]["fit"]) == ["Tally"]
+    assert client.get("/api/builder").json()["resume"] is None
+
+
+def test_draft_downloads_and_start_over(monkeypatch):
+    assert client.get("/api/builder/resume.pdf").status_code == 409
+    db.kv_set("profile", PROFILE)
+    monkeypatch.setattr(ai, "complete_json", reply_with(PROFILE))
+    make()
+    assert "Rahul Sen" in client.get("/api/builder/resume.html?t=modern").text
+    assert client.get("/api/builder/resume.pdf").content == b"%PDF-stub"
+    assert client.get("/api/builder/resume.docx").content[:2] == b"PK"
+    client.delete("/api/builder")
+    assert client.get("/api/builder").json()["resume"] is None
+
+
+def test_keep_awake_runs_only_on_render(monkeypatch):
+    monkeypatch.delenv("RENDER_EXTERNAL_URL", raising=False)
+    assert keepalive.start() is None
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://x.onrender.com/")
+    assert keepalive.url() == "https://x.onrender.com/ping"
+    monkeypatch.setenv("KEEP_AWAKE", "0")
+    assert keepalive.url() is None
+
+
+def test_ping_answers_without_the_password_and_shows_nothing(monkeypatch):
+    monkeypatch.setenv("APP_PASSWORD", "s3cret")
+    assert client.get("/ping").text == "ok"
+    assert client.get("/api/builder").status_code == 401
+
+
+def test_search_engines_get_a_public_page_and_never_the_app(monkeypatch):
+    db.kv_set("profile", PROFILE)
+    monkeypatch.setenv("APP_PASSWORD", "s3cret")
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://x.onrender.com")
+    about = client.get("/about")
+    assert about.status_code == 200 and 'href="https://x.onrender.com/about"' in about.text and "Rahul" not in about.text
+    ld = about.text.split('<script type="application/ld+json">')[1].split("</script>")[0]
+    assert json.loads(ld)["@graph"][1]["@type"] == "FAQPage"
+    assert "Disallow: /\n" in client.get("/robots.txt").text
+    assert "https://x.onrender.com/about" in client.get("/sitemap.xml").text
+    assert client.get("/llms.txt").status_code == 200
+    assert client.get("/").status_code == 401

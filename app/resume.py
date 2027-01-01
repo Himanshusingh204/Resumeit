@@ -275,6 +275,26 @@ def chat_edit(profile, current, message, job):
     return out["resume"], str(out.get("reply") or "Done.")[:300]
 
 
+BUILDER_RULES = ("You write or update a candidate's resume the way they ask in their message. SOURCE holds every fact about "
+                 "them; CURRENT is the draft so far. HARD RULES: use ONLY facts from SOURCE or stated in the message; never "
+                 "invent employers, titles, dates, degrees, projects, numbers, tools or skills; copy company, title, dates, "
+                 "degrees, certifications and skill names exactly; keep name, email, phone and links; keep every job, project "
+                 "and degree unless the candidate asks to drop it. Write it recruiter-ready: a sharp 2 line summary, bullets "
+                 "that start with a strong action verb, no filler. Never make their part bigger than SOURCE says. "
+                 'Return JSON: {"resume": <same shape as SOURCE>, "reply": "one or two short sentences saying what you did, '
+                 'or what you could not do without inventing it"}. Resume shape: ' + SCHEMA)
+
+
+def build(source, current, message, feedback=None):
+    """One builder turn: returns (resume, reply). The caller must run guard on the result."""
+    fix = f"\n\nYOUR PREVIOUS ANSWER WAS REJECTED: {feedback}\nFix exactly that." if feedback else ""
+    out = ai.complete_json(BUILDER_RULES, f"SOURCE:\n{json.dumps(source)}\n\nCURRENT:\n{json.dumps(current)}\n\n"
+                                          f"CANDIDATE MESSAGE:\n{message or 'Make a clean, strong, recruiter-ready version.'}{fix}")
+    if not isinstance(out, dict) or not isinstance(out.get("resume"), dict):
+        raise ValueError(str((isinstance(out, dict) and out.get("reply")) or "AI did not return a resume"))
+    return normalize(out["resume"], ""), str(out.get("reply") or "Done.")[:300]
+
+
 def allowed_for_chat(profile, r, message):
     """The profile plus what the candidate typed themselves: a skill they name and numbers they write are their own facts.
     Companies, projects and degrees can not be added from chat (edit the profile for that)."""

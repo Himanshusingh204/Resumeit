@@ -5,11 +5,11 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
-from . import ai, chromium, config, cover, db, details, diff, export, fetch, flags, guard, resume, scrape
+from . import ai, chromium, config, cover, db, details, diff, export, fetch, flags, guard, keepalive, resume, scrape, seo
 
 log = logging.getLogger("resumeit")
 
@@ -27,6 +27,7 @@ async def _lifespan(_app):
     _reset_queue()  # only when the web server starts: the daily scan and the MCP server import this module too
     if not resume._browser() and chromium.supported():
         chromium.install_in_background()
+    keepalive.start()
     yield
 
 
@@ -42,6 +43,10 @@ async def local_only(request, call_next):
     host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
     origin = request.headers.get("origin")
     pw = os.getenv("APP_PASSWORD")
+    if request.url.path == "/ping":  # health check and keep-awake: no password, and it reveals nothing
+        return PlainTextResponse("ok")
+    if request.url.path in seo.PATHS:
+        return await call_next(request)
     if pw:
         try:
             given = base64.b64decode((request.headers.get("authorization") or "")[6:]).decode().partition(":")[2]
@@ -185,6 +190,15 @@ def index():
     return FileResponse(config.ROOT / "static" / "index.html")
 
 
+@app.get("/about")
+@app.get("/robots.txt")
+@app.get("/sitemap.xml")
+@app.get("/llms.txt")
+def public_page(request: Request):
+    text, media = seo.page(request.url.path, request.base_url)
+    return Response(text, media_type=media)
+
+
 @app.get("/api/health")
 def health():
     """For a quick check that the server, database and AI setting are fine."""
@@ -272,8 +286,15 @@ def open_job_folder(jid: int):
     return {"path": str(d)}
 
 
-def _save_profile(text):
-    """Parse resume text and save it. A file that yields nothing never overwrites a good profile."""
+def _profile_changed():
+    """Keep the rest of the app in step with a new resume: re-count matching skills, drop a builder draft of the old one."""
+    db.x("DELETE FROM kv WHERE k='builder'")
+    db.x("UPDATE jobs SET fit=NULL")
+    _score_fit()
+
+
+def _parse(text):
+    """Resume text -> profile, or an error the user can act on."""
     if len(text.strip()) < 80:
         raise HTTPException(422, "No readable text found (scanned or image PDF?). Upload a DOCX/TXT or use 'Paste text'.")
     try:
@@ -283,22 +304,30 @@ def _save_profile(text):
     bad = resume.profile_problem(p)
     if bad:
         raise HTTPException(422, f"The resume could not be understood ({bad}). Your previous profile was kept.")
-    db.kv_set("profile", p)
     return p
 
 
-@app.post("/api/profile/upload")
-async def upload(f: UploadFile):
+def _save_profile(p):
+    db.kv_set("profile", p)
+    _profile_changed()
+    return p
+
+
+async def _read_upload(f):
     try:
         data = await f.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "File is larger than 10 MB. Use a smaller file or 'Paste text'.")
-        text = resume.extract_text(f.filename or "", data)
+        return resume.extract_text(f.filename or "", data)
     except HTTPException:
         raise
     except Exception as e:  # corrupt, empty or password-protected file
         raise HTTPException(422, f"Could not open this file ({type(e).__name__}). Try a DOCX/TXT or 'Paste text'.")
-    return _save_profile(text)
+
+
+@app.post("/api/profile/upload")
+async def upload(f: UploadFile):
+    return _save_profile(_parse(await _read_upload(f)))
 
 
 class Text(BaseModel):
@@ -307,19 +336,94 @@ class Text(BaseModel):
 
 @app.post("/api/profile/text")
 def profile_text(t: Text):
-    return _save_profile(t.text)
+    return _save_profile(_parse(t.text))
 
 
 @app.delete("/api/profile")
 def delete_profile():
     db.x("DELETE FROM kv WHERE k='profile'")  # tailored resumes already built are kept
+    _profile_changed()
     return {"ok": True}
 
 
 @app.put("/api/profile")
 def put_profile(p: dict):
-    db.kv_set("profile", p)
-    return p
+    return _save_profile(p)
+
+
+# ---------------------------------------------------------------- AI Resume Builder: a draft kept apart until saved
+def _draft():
+    return db.kv_get("builder") or {}
+
+
+def _view(d):
+    return {"resume": d.get("resume"), "reply": d.get("reply"), "notes": d.get("notes") or []}
+
+
+@app.get("/api/builder")
+def builder_get():
+    return _view(_draft())
+
+
+@app.post("/api/builder")
+async def builder_make(message: str = Form(""), f: UploadFile | None = File(None)):
+    """A dropped file starts a new draft; otherwise continue the draft, or start from the saved resume."""
+    msg, d = message.strip()[:2000], _draft()
+    text = await _read_upload(f) if f else None
+    return await asyncio.to_thread(_build_draft, msg, d, text)  # AI calls must not freeze the server
+
+
+def _build_draft(msg, d, text):
+    if text is not None:
+        d = {"source": _parse(text)}
+    source = d.get("source") or db.kv_get("profile")
+    if resume.profile_problem(source):
+        raise HTTPException(400, "Drop your old resume first")
+    notes = [*(d.get("notes") or []), *([msg] if msg else [])]
+    typed = "\n".join(notes)  # what the user typed in any turn is their own fact
+    why = None
+    for attempt in (1, 2):  # a rejected answer is retried once, telling the AI what was wrong
+        try:
+            r, reply = resume.build(source, d.get("resume") or source, msg, why)
+            bad = resume.validate(r, source)
+            if bad:
+                raise ValueError("incomplete: " + bad)
+            guard.check(r, resume.allowed_for_chat(source, r, typed))
+            break
+        except ValueError as e:
+            if attempt == 2:
+                raise HTTPException(422, str(e))
+            why = str(e)
+        except RuntimeError as e:
+            raise HTTPException(502, str(e))
+    d = {"source": source, "resume": r, "reply": reply, "notes": notes[-20:]}
+    db.kv_set("builder", d)
+    return _view(d)
+
+
+@app.post("/api/builder/save")
+def builder_save():
+    """Make the draft the resume that job matching and every new build use."""
+    d = _draft()
+    if not d.get("resume"):
+        raise HTTPException(409, "Make a resume first")
+    _save_profile(d["resume"])
+    db.kv_set("builder", {**d, "source": d["resume"]})
+    return {"ok": True}
+
+
+@app.delete("/api/builder")
+def builder_clear():
+    db.x("DELETE FROM kv WHERE k='builder'")
+    return {"ok": True}
+
+
+@app.get("/api/builder/resume.{fmt}")
+def builder_download(fmt: str, t: str | None = None):
+    r = _draft().get("resume")
+    if not r:
+        raise HTTPException(409, "Make a resume first")
+    return _file(r, fmt, t, r.get("name") or "resume")
 
 
 class Search(BaseModel):
@@ -743,16 +847,11 @@ def delete(jid: int):
     return {"ok": True}
 
 
-@app.get("/api/jobs/{jid}/resume.{fmt}")
-def download(jid: int, fmt: str, t: str | None = None):
+def _file(r, fmt, t, name):
     if fmt not in ("html", "pdf", "docx"):
         raise HTTPException(404)
     t = t or db.kv_get("template") or "classic"
-    j = job(jid)
-    if not j["resume"]:
-        raise HTTPException(409, "Resume not ready")
-    r = json.loads(j["resume"])
-    name = re.sub(r"[^\w-]+", "_", f"{r.get('name', 'resume')}_{j['company']}_{j['title']}", flags=re.A)[:80]  # ASCII: headers must be latin-1
+    name = re.sub(r"[^\w-]+", "_", name, flags=re.A)[:80]  # ASCII: headers must be latin-1
     try:
         if fmt == "html":
             return HTMLResponse(resume.render_html(r, t))
@@ -763,3 +862,12 @@ def download(jid: int, fmt: str, t: str | None = None):
     except Exception as e:
         raise HTTPException(500, str(e))
     return Response(body, media_type=mt, headers={"Content-Disposition": f'attachment; filename="{name}.{fmt}"'})
+
+
+@app.get("/api/jobs/{jid}/resume.{fmt}")
+def download(jid: int, fmt: str, t: str | None = None):
+    j = job(jid)
+    if not j["resume"]:
+        raise HTTPException(409, "Resume not ready")
+    r = json.loads(j["resume"])
+    return _file(r, fmt, t, f"{r.get('name', 'resume')}_{j['company']}_{j['title']}")

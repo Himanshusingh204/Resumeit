@@ -9,8 +9,7 @@
   <meta name="description" content="Resumeit searches top job boards and generates tailored, truth-guarded, one-page resumes matched to job descriptions without fabricating facts.">
   <meta name="keywords" content="resume builder, tailored resume, ATS resume, job matcher, truth guard, one page resume, local AI resume">
   <meta name="author" content="Resumeit Team">
-  <meta name="robots" content="index, follow">
-  <link rel="canonical" href="http://127.0.0.1:8000/">
+  <meta name="robots" content="noindex, nofollow">
 
   <!-- Open Graph / Facebook -->
   <meta property="og:type" content="website">
@@ -1881,6 +1880,18 @@
       main, .wrap { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
     }
 
+    /* AI Resume Builder: its own screen at #builder */
+    .page.builder, body.in-builder .page, body.in-builder #jump { display: none; }
+    body.in-builder .page.builder { display: grid; }
+    .prem svg { color: #d97706; }
+    .prem[aria-current="page"] { border-color: #d97706; }
+    .bcard { display: block; text-decoration: none; color: var(--fg); }
+    .bcard b { display: flex; align-items: center; gap: 8px; }
+    .bcard b svg { color: #d97706; }
+    .bacts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+    .bacts a[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+    #binstr { width: 100%; }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation: none !important;
@@ -1952,6 +1963,11 @@
           Issues <b class="mono" id="ic">0</b>
         </button>
 
+        <a class="btn sm prem" id="bnav" href="#builder" title="Premium: AI Resume Builder. Drop your old resume and say what you want" aria-label="AI Resume Builder (premium): make or update your resume">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 11H5L3 7zM5 21h14"/></svg>
+          AI Resume Builder
+        </a>
+
         <button class="btn sm icon" id="themeB" aria-label="Toggle theme"></button>
       </nav>
     </div>
@@ -1961,6 +1977,13 @@
   <div class="page">
     <!-- Left Sidebar: Controls & Steps -->
     <aside class="side" aria-label="Set up and search">
+      <div class="sec">
+        <a class="bcard" href="#builder">
+          <b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 11H5L3 7zM5 21h14"/></svg> AI Resume Builder</b>
+          <span class="help">Drop your old resume, say what to change, and get a new one.</span>
+        </a>
+      </div>
+
       <!-- Step 1: Base Candidate Resume -->
       <div class="sec" id="c1">
         <h2 class="lbl"><span class="step-tag">Step 1</span> Your resume <span id="s1"></span></h2>
@@ -2190,6 +2213,51 @@
         <div class="more" id="moreJ" hidden><button class="btn" id="moreB" type="button"></button></div>
       </div>
     </main>
+  </div>
+
+  <!-- AI Resume Builder (#builder): same data as the main screen, shown on its own -->
+  <div class="page builder" id="builder">
+    <section class="side" aria-labelledby="bT">
+      <div class="sec">
+        <a class="btn sm" href="#">Back to jobs</a>
+      </div>
+      <div class="sec">
+        <h2 class="lbl prem" id="bT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 11H5L3 7zM5 21h14"/></svg> AI Resume Builder</h2>
+        <p class="help">1. Drop your old resume (or skip to use your saved one). 2. Say what you want. 3. Read it, then save it. It only uses facts from your resume and what you type.</p>
+        <div class="drop" id="bdrop" role="button" tabindex="0" onclick="$('bfile').click()" onkeydown="if(event.key === 'Enter' || event.key === ' '){ event.preventDefault(); $('bfile').click(); }">
+          <b id="bdropT">Drop your old resume here</b>
+          <div class="mut">PDF, DOCX or TXT</div>
+        </div>
+        <input type="file" id="bfile" accept=".pdf,.docx,.txt,.md" aria-label="Old resume file" hidden>
+        <form id="bform" onsubmit="return makeB(event)">
+          <label class="field" style="margin-top: 12px"><span>What should the AI do?</span>
+            <textarea id="binstr" rows="4" maxlength="2000" placeholder="e.g. Make it for accounts jobs, shorten the summary, add Tally to my skills"></textarea>
+          </label>
+          <button class="btn p full" id="bgo" type="submit" title="Uses AI calls">Make my resume</button>
+        </form>
+      </div>
+    </section>
+
+    <section aria-labelledby="bP">
+      <div class="head">
+        <h2 id="bP">Your new resume</h2>
+        <p id="breply" aria-live="polite"></p>
+      </div>
+      <div class="empty" id="bempty">Nothing made yet. Drop a resume or press Make my resume.</div>
+      <div id="bout" hidden>
+        <label class="check ack">
+          <input type="checkbox" id="bok" onchange="lockB()">
+          <span>I have read this resume and checked it is true<small>PDF and DOCX stay locked until you tick this.</small></span>
+        </label>
+        <div class="bacts">
+          <button class="btn p" type="button" onclick="saveB()" title="Job matching and new resumes will use this one">Save as my resume</button>
+          <a class="btn" id="bpdf" role="link" tabindex="0">PDF</a>
+          <a class="btn" id="bdoc" role="link" tabindex="0">DOCX</a>
+          <button class="btn ghost danger" type="button" onclick="clearB()">Start over</button>
+        </div>
+        <iframe id="bf" title="New resume preview"></iframe>
+      </div>
+    </section>
   </div>
 
   <!-- Dialog 1: Resume Preview & Verification Modal -->
@@ -2498,6 +2566,7 @@
       cache.clear();
       $('jobs').innerHTML = '';
       draw();
+      if (location.hash === '#builder') loadB();
     };
 
     /* ==========================================================================
@@ -2559,7 +2628,103 @@
       
       $('dropT').textContent = profOk ? 'Replace with another file' : 'Drop your resume here';
       window._p = profile;
+      if (location.hash === '#builder') loadB(); // a changed resume or template shows there too
     }
+
+    /* AI Resume Builder */
+    let bPicked = null;
+
+    function lockB() {
+      for (const a of [$('bpdf'), $('bdoc')]) {
+        a.setAttribute('aria-disabled', $('bok').checked ? 'false' : 'true');
+        a.title = $('bok').checked ? 'Download' : 'Locked: tick "I have read this resume and checked it is true" first';
+        if ($('bok').checked) a.href = a.dataset.h;
+        else a.removeAttribute('href');
+      }
+    }
+
+    function drawB(draft) {
+      const has = !!draft.resume;
+      $('bout').hidden = !has;
+      $('bempty').hidden = has;
+      $('breply').textContent = has ? draft.reply || '' : '';
+      $('bgo').textContent = has ? 'Update it' : 'Make my resume';
+      if (!has) return;
+      const t = encodeURIComponent(TPL);
+      $('bf').src = `/api/builder/resume.html?t=${t}&v=${Date.now()}`;
+      $('bpdf').dataset.h = `/api/builder/resume.pdf?t=${t}`;
+      $('bdoc').dataset.h = `/api/builder/resume.docx?t=${t}`;
+      $('bok').checked = false;
+      lockB();
+    }
+
+    const loadB = () => api('/api/builder').then(drawB).catch((err) => toast(err.message, 1));
+
+    function pickB(file) {
+      bPicked = file || null;
+      $('bdropT').textContent = bPicked ? bPicked.name : 'Drop your old resume here';
+      $('bfile').value = '';
+    }
+    $('bfile').onchange = (e) => pickB(e.target.files[0]);
+    ['dragover', 'dragenter'].forEach((ev) => $('bdrop').addEventListener(ev, (e) => {
+      e.preventDefault();
+      $('bdrop').classList.add('on');
+    }));
+    ['dragleave', 'drop'].forEach((ev) => $('bdrop').addEventListener(ev, (e) => {
+      e.preventDefault();
+      $('bdrop').classList.remove('on');
+    }));
+    $('bdrop').addEventListener('drop', (e) => pickB(e.dataTransfer.files[0]));
+
+    async function makeB(e) {
+      e.preventDefault();
+      const form = new FormData();
+      form.append('message', $('binstr').value);
+      if (bPicked) form.append('f', bPicked);
+      $('bgo').disabled = true;
+      $('bgo').textContent = 'Working... up to a minute';
+      try {
+        drawB(await api('/api/builder', { method: 'POST', body: form }));
+        $('binstr').value = '';
+        pickB(null);
+      } catch (err) {
+        toast(err.message, 1);
+        loadB();
+      }
+      $('bgo').disabled = false;
+      return false;
+    }
+
+    async function saveB() {
+      if (!confirm('Use this as your resume? It replaces the saved one. Job matches are counted again.')) return;
+      try {
+        await post('/api/builder/save', {});
+        toast('Saved. The whole app now uses this resume.');
+        cache.clear();
+        await loadP();
+        tick();
+      } catch (err) {
+        toast(err.message, 1);
+      }
+    }
+
+    async function clearB() {
+      if (!confirm('Throw away this draft? Your saved resume is not changed.')) return;
+      await api('/api/builder', { method: 'DELETE' }).catch((err) => toast(err.message, 1));
+      loadB();
+    }
+
+    function route() {
+      const on = location.hash === '#builder';
+      document.body.classList.toggle('in-builder', on);
+      if (on) $('bnav').setAttribute('aria-current', 'page');
+      else $('bnav').removeAttribute('aria-current');
+      if (on) {
+        scrollTo(0, 0);
+        loadB();
+      }
+    }
+    addEventListener('hashchange', route);
 
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
     const foundText = (p) => `${plural((p.experience || []).length, 'role')} and ${plural((p.skills || []).length, 'skill')}`;
@@ -3622,6 +3787,8 @@
     
     // Initial load: Profile first, then tick
     loadFilters();
+    document.body.classList.toggle('in-builder', location.hash === '#builder');
+    route();
     loadP().catch(() => {}).finally(tick);
   </script>
 </body>

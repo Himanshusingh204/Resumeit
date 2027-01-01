@@ -39,6 +39,8 @@ Stack: Python 3.12+, FastAPI, SQLite (`data/resumeit.db`), JobSpy, headless Chro
 | `app/details.py` | Free facts: salary, work mode, job type, warning tags, region (India/abroad), `location_ok`, age |
 | `app/fetch.py` | Read a job posting from a URL; on a public server it refuses private network addresses |
 | `app/export.py` | Writes `jobs/<date>/<company_title>/resume.pdf/.docx/.html` |
+| `app/keepalive.py` | On Render only: pings `/ping` every 10 min so the free service does not sleep (`KEEP_AWAKE=0` turns it off) |
+| `app/seo.py` + `static/about.html` | The only public, indexable page (`/about`, robots, sitemap, llms.txt). No personal data; the app itself is `noindex` |
 | `app/diff.py`, `app/cover.py` | "What changed" diff; optional cover letter |
 | `app/scan.py` | Daily scan (Task Scheduler), respects `max_resumes` cap and `data/STOP` file |
 | `app/mcp_server.py` | MCP server so Claude Desktop/agents can query jobs |
@@ -63,6 +65,11 @@ fill `fit` (skills matched), `req` (years etc.), `info` (salary/mode/type/tags) 
   "we have 15 years of experience" are ignored) or has a Senior/Lead/Manager/Head title while `my_years < 4`.
 - "Best match" sort = built score, else matched-skill count x 8; senior jobs are pushed down, India/remote and fresh jobs get a small boost.
 - `Build N matching` only counts and builds jobs that are not senior and pass the location rule.
+
+## AI Resume Builder (`#builder` screen)
+`POST /api/builder` (old resume file and/or a message) -> `resume.build` -> `guard.check` -> draft in `kv.builder`. The profile is
+untouched until `POST /api/builder/save`. Any profile change (upload, edit, delete, save) drops the draft and re-counts job
+matches (`_profile_changed`). `/ping` (returns `ok`) and the search pages in `seo.PATHS` are the only routes that skip `APP_PASSWORD`.
 
 ## Truth guard (`app/guard.py`)
 Plain code, no AI. Besides new skills, employers, titles, dates, degrees and numbers it rejects: a leadership verb when the source role
